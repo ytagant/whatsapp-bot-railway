@@ -1,0 +1,132 @@
+# Apna WhatsApp Bot
+
+Ye apna private WhatsApp bot hai, ANISU BOT jaisa, lekin kisi ajnabee ki machine par nahi — apni machine par chalega. Dot commands hain: `.menu` likho, list aa jaye gi.
+
+**Private mode:** sirf malik ke number ki command chalti hai. Baqi sab ke message ignore. Bot walay number ki apni chat (khud ko message) se bhi command chalti hai.
+
+## Commands
+
+| Command | Kaam | Halat |
+|---|---|---|
+| `.menu` / `.help` | Command list | Tayyar |
+| `.ping` | Bot zinda hai, kitni dair se chal raha hai | Tayyar |
+| `.sticker` | Tasveer ke caption mein ya tasveer ko reply karke bhejo, sticker ban jaye ga | Tayyar |
+| `.weather <shehar>` | Mausam (Open-Meteo, muft, bina key), masalan `.weather Lahore` | Tayyar, test shuda |
+| `.news` | Taza khabrein (BBC Urdu) | Tayyar, test shuda |
+| `.cricket` | Cricket ki khabrein. Live score ke liye muft API key chahiye (neeche) | Khabrein tayyar, live score key ke baghair nahi |
+| `.yt <link>` | YouTube maloomat + download (480p, 15 MB tak) | yt-dlp lagana hoga (neeche) |
+| `.tiktok <link>` | TikTok download (15 MB tak) | yt-dlp lagana hoga |
+| `.song <naam>` | Gaana dhoondh kar audio (15 MB tak) | yt-dlp lagana hoga |
+
+15 MB se bari file WhatsApp par nahi jati, bot saaf bata dega.
+
+## Chalane ka tareeqa
+
+Shart: Node.js 18 ya naya.
+
+```bash
+cd whatsapp-bot
+cp .env.example .env     # phir .env mein apne number likho
+npm install
+npm start
+```
+
+`.env` mein number mulk code ke saath, bina `+` aur bina space ke (masalan `923001234567`):
+
+- `OWNER_NUMBER` — malik ka number, sirf is ki command chalegi.
+- `PHONE_NUMBER` — bot wala number, jis par bot chalega.
+
+## Number jorna (pairing code)
+
+1. `.env` mein `PHONE_NUMBER` likho, `npm start` chalao.
+2. Screen par PAIRING CODE aaye ga.
+3. Phone par: WhatsApp > Settings > Linked Devices > Link a Device > **Link with phone number instead** > code likho.
+4. Code thodi dair mein khatam ho jata hai, foran lagao. Khatam ho jaye to bot band karke (Ctrl+C) dobara chalao, naya code mile ga.
+5. Jur jane par "Bot jur gaya" aaye ga. `.menu` likh kar test karo.
+
+### QR wala tareeqa
+
+```bash
+npm run qr
+```
+
+Screen par QR aaye ga, phone se Linked Devices mein ja kar scan karo.
+
+Jurne ki maloomat `auth_info/` folder mein rehti hai. Ye folder kisi ko mat do — jis ke paas ho wo tumhare WhatsApp mein ghus sakta hai. Logout ho jaye to `auth_info/` hata kar dobara joro.
+
+## Band hone ka khatra aur ehtiyaat
+
+Ye bot WhatsApp ka ghair-sarkari tareeqa hai (Baileys). WhatsApp isay pasand nahi karta.
+
+- **Asal number par bot mat lagao.** Alag / extra number rakho. Number band ho sakta hai, aur dusra number pehle aik dafa band ho chuka hai.
+- Bot se ajnabee logon ko message, broadcast ya spam bilkul nahi. Private mode isi liye hai.
+- Bohat zyada command aik saath mat chalao, khaas kar download wali.
+- Pairing code aur `auth_info/` kisi ko mat do, kisi website par mat likho. Ajnabee ki website par code lagana matlab apna WhatsApp us ke hawalay karna.
+- Bot band karna ho to phone par Settings > Linked Devices se device logout kar do.
+
+## Cricket live score ki key (muft)
+
+1. https://cricapi.com par muft account banao, API key mile gi.
+2. `.env` mein likho: `CRICKET_API_KEY=tumhari-key`
+3. Bot dobara chalao, ab `.cricket` live score dega. Key na ho to sirf khabrein.
+
+## yt-dlp lagana (.yt / .tiktok / .song ke liye)
+
+```bash
+pip install yt-dlp
+yt-dlp --version
+```
+
+Download sirf apni ya ijazat wali video ke liye karo.
+
+## Machine par musalsal chalana (Codespace / RDP)
+
+Bot tabhi jawab dega jab machine aur bot ka program chal raha ho.
+
+Codespace mein:
+
+```bash
+cd whatsapp-bot
+npm install
+nohup npm start > bot.log 2>&1 &
+tail -f bot.log
+```
+
+- Codespace band / so jaye ya core-hours khatam hon to bot band. Ye 24 ghante wala hal nahi.
+- Pairing code pehli dafa samne dekhna hoga: pehle `npm start` samne chala kar joro, phir nohup wala tareeqa.
+- Machine dobara chale to bot dobara chalana hoga. `auth_info/` mehfooz rakho warna dobara jorna parega.
+
+RDP machine mein bhi wohi qadam: terminal mein `npm install`, `.env`, `npm start` se joro, phir `nohup npm start > bot.log 2>&1 &`. RDP band to bot band.
+
+Khud dobara chalne ke liye pm2:
+
+```bash
+npm install -g pm2
+pm2 start index.js --name whatsapp-bot
+pm2 logs whatsapp-bot
+```
+
+## Files
+
+- `index.js` — bot shuru karna, jorna (pairing code / QR), private mode
+- `lib/commands.js` — saari commands
+- `lib/utils.js` — madadgar function
+- `.env.example` — copy karke `.env` banao
+- `auth_info/` — jurne ke baad banta hai, kisi ko mat do
+
+## Jaanch (bina number jore)
+
+```bash
+npm run check
+npm run selftest
+```
+
+## Railway free tier par lagana
+
+1. Railway par naya project banao, ye folder GitHub repo se ya Railway CLI se deploy karo. Card nahi chahiye, Free plan $5/month credit.
+2. Service mein Volume lagao, mount path `/data` (0.5 GB free). Is ke baghair har restart par dobara pairing karni pare gi.
+3. Variables mein `.env.example` wali values lagao. `PAIR_TOKEN` lambi random value rakho, kisi ko mat batao.
+4. Networking mein public domain banao, phir browser mein kholo: `https://<domain>/pair?token=<PAIR_TOKEN>`
+5. Button dabao, code mile ga. WhatsApp > Settings > Linked Devices > Link a Device > Link with phone number instead mein foran lagao.
+6. Jur jaye to kisi chat mein `.menu` likh kar test karo. Sirf malik number ki command chalegi.
+7. Download commands (.yt/.tiktok/.song) band rakhi hain taake $5 credit mahina chale. Chalani hon to `DISABLE_DOWNLOADS=0` karo, magar yt-dlp Railway par alag se lagana hoga aur credit tez khatam hoga.
