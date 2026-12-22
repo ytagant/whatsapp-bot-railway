@@ -14,6 +14,11 @@ Ye apna private WhatsApp bot hai, ANISU BOT jaisa, lekin kisi ajnabee ki machine
 | `.weather <shehar>` | Mausam (Open-Meteo, muft, bina key), masalan `.weather Lahore` | Tayyar, test shuda |
 | `.news` | Taza khabrein (BBC Urdu) | Tayyar, test shuda |
 | `.cricket` | Cricket ki khabrein. Live score ke liye muft API key chahiye (neeche) | Khabrein tayyar, live score key ke baghair nahi |
+| `.remind 10m <kaam>` | Yaad dahani (m minute, h ghanta), `.remind list` | Tayyar |
+| `.calc <hisaab>` | Hisaab kitab, masalan `.calc 250*4+100` | Tayyar, test shuda |
+| `.tr <text>` | Urdu/English tarjuma | Tayyar |
+| `.auto on/off` | Khudkaar jawab (default band) | Tayyar |
+| `.group on/off` | Group khush aamdeed + bure lafz/link rok (bot admin ho) | Tayyar |
 | `.yt <link>` | YouTube maloomat + download (480p, 15 MB tak) | yt-dlp lagana hoga (neeche) |
 | `.tiktok <link>` | TikTok download (15 MB tak) | yt-dlp lagana hoga |
 | `.song <naam>` | Gaana dhoondh kar audio (15 MB tak) | yt-dlp lagana hoga |

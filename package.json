@@ -1,13 +1,15 @@
 {
   "name": "episode-kahani-whatsapp-bot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Apna private WhatsApp bot - Railway free tier ke liye halka version",
   "main": "index.js",
   "type": "commonjs",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node --max-old-space-size=384 index.js",
-    "check": "node --check index.js && node --check lib/commands.js && node --check lib/utils.js",
+    "check": "node --check index.js && node --check lib/commands.js && node --check lib/utils.js && node --check lib/features.js",
     "selftest": "BOT_SELFTEST=1 node index.js"
   },
   "dependencies": {

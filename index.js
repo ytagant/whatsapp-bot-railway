@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
+const { initFeatures, handleNonCommand, handleParticipants } = require('./lib/features');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -74,6 +75,8 @@ async function start() {
   });
 
   sockRef = sock;
+  initFeatures(sock);
+  sock.ev.on('group-participants.update', (u)=>handleParticipants(sock,u).catch(()=>{}));
   sock.ev.on('creds.update', saveCreds);
 
   // Pairing code wala tareeqa: number pehle se registered na ho to code maango.
@@ -128,8 +131,9 @@ async function start() {
         if (!msg.message) continue;
         const jid = msg.key.remoteJid || '';
         if (jid.endsWith('@broadcast') || jid === 'status@broadcast') continue;
-        const parsed = parseCommand(messageText(msg));
-        if (!parsed) continue;
+        const text = messageText(msg);
+        const parsed = parseCommand(text);
+        if (!parsed) { await handleNonCommand(sock, msg, text, OWNER_NUMBER); continue; }
         if (!isOwner(msg, OWNER_NUMBER)) continue; // private mode: ajnabee ignore
         console.log(`Command .${parsed.name} ${parsed.args}`.trim());
         await handleCommand(sock, msg, parsed);

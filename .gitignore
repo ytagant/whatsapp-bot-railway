@@ -1,4 +1,4 @@
 node_modules/
 auth_info/
+bot-state.json
 .env
-*.log
