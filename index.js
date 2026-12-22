@@ -36,6 +36,12 @@ let pairCode = '', pairCodeAt = 0, pairCodeSock = null, pairError = '';
 let pairRequest = null;      // aik waqt mein aik hi code ki darkhwast
 let reconnectTimer = null, reconnectWipe = false;
 let cachedVersion;
+let reconnectAttempts = 0;   // backoff ke liye; jurte hi zero
+let lastStateAt = Date.now(); // connection state kab badli (watchdog)
+let starting = false;         // aik waqt mein aik hi start()
+let shuttingDown = false;
+let msgQueue = Promise.resolve();
+let msgQueued = 0;
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,9 +98,14 @@ function getPairCode() {
 // /pair?token=PAIR_TOKEN kholo, button dabao, code wahin mile ga. Token ke baghair band.
 // Ye page bot ki session se alag chalta hai: session band ho jaye tab bhi page zinda rehta hai.
 const http = require('http');
-http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://x');
-  if (u.pathname === '/health') { res.end(connState); return; }
+const server = http.createServer(async (req, res) => {
+  let u;
+  try { u = new URL(req.url, 'http://x'); } catch { res.statusCode = 400; res.end('bad request'); return; }
+  if (u.pathname === '/health') {
+    // Railway/monitor ke liye: state text hi rehta hai (open/connecting/close)
+    res.setHeader('cache-control', 'no-store');
+    res.end(connState); return;
+  }
   if (u.pathname !== '/pair' || !process.env.PAIR_TOKEN || u.searchParams.get('token') !== process.env.PAIR_TOKEN) {
     res.statusCode = 404; res.end('not found'); return;
   }
@@ -114,10 +125,32 @@ http.createServer(async (req, res) => {
     + (pairError ? '<p style="color:#b00">' + esc(pairError) + '</p>' : '')
     + '<form method=POST><button style="font-size:20px;padding:14px 28px">Naya code banao</button></form>'
     + '<p>Button aik baar dabao aur code ka intezaar karo. Bar bar dabane se purana code kharab ho jata hai.</p></body>');
-}).listen(process.env.PORT || 3000);
+});
+server.on('error', (e) => console.error('Web server error (bot chalta rahe ga):', e.message));
+server.headersTimeout = 10000;
+server.requestTimeout = 30000;
+server.listen(process.env.PORT || 3000, () => console.log('Web server sun raha hai port ' + (process.env.PORT || 3000) + ' par'));
 
 // Aik ghalti par pura program band na ho, warna pairing page bhi mar jata hai.
-process.on('unhandledRejection', (e) => console.error('Unhandled:', e && e.message));
+// 24/7 usool: ghalti log karo, process zinda rakho; socket mare to watchdog
+// dobara jod de ga. Sirf SIGTERM/SIGINT (Railway deploy) par saaf band ho.
+process.on('unhandledRejection', (e) => console.error('Unhandled rejection (bot zinda hai):', (e && e.stack) || e));
+process.on('uncaughtException', (e) => {
+  console.error('Uncaught exception (bot zinda hai, watchdog jaanch kare ga):', (e && e.stack) || e);
+  lastStateAt = Math.min(lastStateAt, Date.now() - 60000); // watchdog ko jald jaanch par lagao
+});
+function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(signal + ' mila, saaf band ho raha hoon (session mehfooz rahe gi)...');
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  try { server.close(); } catch {}
+  try { if (sockRef && sockRef.end) sockRef.end(undefined); } catch {}
+  setTimeout(() => process.exit(0), 3000).unref();
+  setTimeout(() => process.exit(0), 5000);
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 const usePairing = process.argv.includes('--pair') || (!process.argv.includes('--qr') && !!PHONE_NUMBER);
 
 if (process.env.BOT_SELFTEST === '1') {
@@ -147,8 +180,17 @@ function clearAuthDir() {
 
 // Session dobara shuru karo. Program kabhi band nahi hota, pairing page chalta rehta hai.
 function scheduleStart(delayMs, wipe) {
+  if (shuttingDown) return;
   if (reconnectTimer) { reconnectWipe = reconnectWipe || wipe; return; }
   reconnectWipe = wipe;
+  // Backoff: bar bar fail ho to waqfa barhta jaye (had 5 minute), taake
+  // WhatsApp rate-limit/ban ka khatra na bane. Jitter bhi rakho.
+  if (delayMs >= 5000) {
+    reconnectAttempts += 1;
+    delayMs = Math.min(delayMs * Math.pow(2, Math.min(reconnectAttempts - 1, 6)), 300000);
+    delayMs += Math.floor(Math.random() * 2000);
+    if (reconnectAttempts > 1) console.log('Dobara jurne ki koshish ' + reconnectAttempts + ', waqfa ' + Math.round(delayMs / 1000) + ' second');
+  }
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     const doWipe = reconnectWipe; reconnectWipe = false;
@@ -169,6 +211,11 @@ function kickStart() {
 }
 
 async function start() {
+  if (starting || shuttingDown) return;
+  starting = true;
+  try { await startInner(); } finally { starting = false; }
+}
+async function startInner() {
   const {
     default: makeWASocket,
     useMultiFileAuthState,
@@ -187,7 +234,11 @@ async function start() {
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   if (!cachedVersion) {
-    cachedVersion = await fetchLatestBaileysVersion().then((r) => r.version).catch(() => undefined);
+    // Version check latak jaye to bot na ruke: 10 second had.
+    cachedVersion = await Promise.race([
+      fetchLatestBaileysVersion().then((r) => r.version).catch(() => undefined),
+      new Promise((r) => setTimeout(() => r(undefined), 10000)),
+    ]);
   }
   if (!alive()) return;
 
@@ -209,7 +260,7 @@ async function start() {
   initFeatures(sock);
   sock.ev.on('group-participants.update', (u) => { if (alive()) handleParticipants(sock, u).catch(() => {}); });
   // Purana socket saaf ki hui session mein purani maloomat wapas na likh de.
-  sock.ev.on('creds.update', () => { if (alive()) saveCreds(); });
+  sock.ev.on('creds.update', () => { if (alive()) Promise.resolve(saveCreds()).catch((e) => console.error('Creds save fail:', e.message)); });
 
   sock.ev.on('connection.update', (update) => {
     if (!alive()) return;
@@ -225,9 +276,10 @@ async function start() {
           .catch((e) => console.error('Pairing code nahi mila:', e.message));
       }
     }
-    if (connection) connState = connection;
+    if (connection) { connState = connection; lastStateAt = Date.now(); }
     if (connection === 'open') {
       sockReady = true;
+      reconnectAttempts = 0;
       clearPairCode(); pairError = '';
       console.log('✅ Bot jur gaya. Kisi chat mein .menu likh kar test karo (sirf malik ka number chalega).');
     }
@@ -261,8 +313,13 @@ async function start() {
     }
   });
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+  sock.ev.on('messages.upsert', ({ messages, type }) => {
     if (type !== 'notify' || !alive()) return;
+    // Aik ke baad aik: media/AI walay message ikatthe chal kar memory
+    // na bhar dein. Queue bohat lambi ho jaye to naye chor do (spam).
+    if (msgQueued > 100) { console.error('Message queue bhari hai, ye batch chora'); return; }
+    msgQueued += messages.length;
+    msgQueue = msgQueue.then(async () => {
     for (const msg of messages) {
       try {
         if (!msg.message) continue;
@@ -301,11 +358,45 @@ async function start() {
         console.log(`Command .${parsed.name} ${parsed.args}`.trim());
         await handleCommand(sock, msg, parsed);
       } catch (err) {
-        console.error('Message handle fail:', err.message);
-      }
+        console.error('Message handle fail:', err && err.message);
+      } finally { msgQueued = Math.max(0, msgQueued - 1); }
     }
+    }).catch((e) => console.error('Message queue fail:', e && e.message));
   });
 }
+
+// Watchdog: har minute jaancho. Socket chup chaap mar jaye (close event
+// bhi na aaye) to bhi bot khud dobara jur jaye — 24 ghante baad crash
+// wali soorat yahin pakri jati hai.
+let watchdogTicks = 0;
+setInterval(() => {
+  if (shuttingDown) return;
+  watchdogTicks += 1;
+  if (watchdogTicks % 60 === 0) {
+    const mb = Math.round(process.memoryUsage().rss / 1048576);
+    console.log('Watchdog: state=' + connState + ' memory=' + mb + 'MB uptime=' + Math.round(process.uptime() / 3600) + 'h');
+  }
+  const stuckMs = Date.now() - lastStateAt;
+  const wsState = sockRef && sockRef.ws ? sockRef.ws.readyState : null; // 1=open, 3=closed
+  if (connState === 'open' && sockRef && wsState !== null && wsState !== 1 && stuckMs > 60000) {
+    console.error('Watchdog: socket band lagta hai (ws=' + wsState + '), dobara jod raha hoon');
+    lastStateAt = Date.now(); connState = 'close'; sockReady = false;
+    const dead = sockRef; sockRef = null; sockGen++;
+    try { dead.ev.removeAllListeners(); } catch {}
+    try { if (dead.end) dead.end(undefined); } catch {}
+    scheduleStart(3000, false);
+  } else if (!sockRef && !reconnectTimer && !starting && connState !== 'open') {
+    console.error('Watchdog: socket nahi aur reconnect bhi nahi laga, shuru kar raha hoon');
+    scheduleStart(3000, false);
+  } else if (connState === 'connecting' && stuckMs > 180000 && !reconnectTimer) {
+    console.error('Watchdog: connecting mein 3 minute se atka hai, taza socket banata hoon');
+    lastStateAt = Date.now();
+    const dead = sockRef; sockRef = null; sockGen++; sockReady = false;
+    try { if (dead) dead.ev.removeAllListeners(); } catch {}
+    try { if (dead && dead.end) dead.end(undefined); } catch {}
+    scheduleStart(3000, false);
+  }
+}, 60000).unref();
 
 if (usePairing && !PHONE_NUMBER) {
   console.log('❌ Pairing code ke liye PHONE_NUMBER do (bot wala number, mulk code ke saath, masalan 923001234567).');
