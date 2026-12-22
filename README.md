@@ -187,7 +187,7 @@ npm run selftest
 Pasandeeda awaaz (Gemini Kore) ki muft had khatam ho jaye (429) to bot
 khud agli key par chala jata hai, malik online ho ya na ho. Keys is
 tartib se chalti hain: `GEMINI_API_KEY`, phir `GEMINI_API_KEY_2` se
-`GEMINI_API_KEY_20` tak, phir `GEMINI_API_KEYS` wali comma list
+`GEMINI_API_KEY_23` tak, phir `GEMINI_API_KEYS` wali comma list
 (`key3,key4,key5`). Aik hi key do jagah lagi ho to sirf aik baar chalti hai. Key badle ya sab keys ki
 had khatam ho jaye to `ALERT_NUMBER` wali chat (bot ka apna number ho
 to apni chat/self-chat) mein likhi khabar jati hai: konsi key ki had
@@ -197,6 +197,6 @@ zuban mein waqfe wala likha message jata hai (awaaz ki had khatam,
 thodi dair baad dobara koshish karein) aur malik ko ittela milti hai.
 Awaaz sirf manzoor-shuda two-part Gemini Kore hai.
 Nayi key lagani ho to Railway variables mein `GEMINI_API_KEY_3`..
-`GEMINI_API_KEY_20` alag variable bana kar, ya `GEMINI_API_KEYS` mein
+`GEMINI_API_KEY_23` alag variable bana kar, ya `GEMINI_API_KEYS` mein
 comma laga kar barha do; asal keys sirf wahan, code/GitHub mein kabhi
 nahi.
