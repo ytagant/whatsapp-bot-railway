@@ -11,7 +11,9 @@ const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = 
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
-const { wasAlertMessage, looksLikeAlertText } = require('./lib/alert');
+const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner } = require('./lib/alert');
+const { findFamilyContact, } = require('./lib/family');
+const { senderNumber } = require('./lib/utils');
 const Lock = require('./lib/lock');
 
 // .env parho (bina kisi extra package ke)
@@ -336,6 +338,16 @@ async function startInner() {
         const pinChat = jid.endsWith('@s.whatsapp.net') &&
           (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
         if (isVoiceMessage(msg)) {
+          // Khandan/test rabta malik walay number se awaaz bheje to
+          // ittela pehle, phir command wala raasta. fromMe (apni
+          // bheji ittela) par nahi, warna loop ban jaye ga.
+          if (!msg.key.fromMe) {
+            const alertContact = findFamilyContact(senderNumber(msg));
+            if (alertContact) {
+              const secs = Number(((msg.message || {}).audioMessage || {}).seconds || 0);
+              maybeAlertOwner(sock, alertContact, { kind: 'voice', seconds: secs }).catch(() => {});
+            }
+          }
           if (!owner) {
             // Doosre bande ka voice note: .auto on ho to AI sun kar jawab
             // deta hai (likha + awaaz wala). Command kabhi nahi chalti.
