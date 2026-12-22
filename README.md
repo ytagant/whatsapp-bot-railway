@@ -182,21 +182,17 @@ npm run selftest
 6. Jur jaye to kisi chat mein `.menu` likh kar test karo. Sirf malik number ki command chalegi.
 7. Download commands (.yt/.tiktok/.song) band rakhi hain taake $5 credit mahina chale. Chalani hon to `DISABLE_DOWNLOADS=0` karo, magar yt-dlp Railway par alag se lagana hoga aur credit tez khatam hoga.
 
-## Awaaz wali keys ki rotation (GEMINI_API_KEYS)
+## Awaaz: Deepgram Ambreen (flux-ambreen-ur)
 
-Pasandeeda awaaz (Gemini Kore) ki muft had khatam ho jaye (429) to bot
-khud agli key par chala jata hai, malik online ho ya na ho. Keys is
-tartib se chalti hain: `GEMINI_API_KEY`, phir `GEMINI_API_KEY_2` se
-`GEMINI_API_KEY_23` tak, phir `GEMINI_API_KEYS` wali comma list
-(`key3,key4,key5`). Aik hi key do jagah lagi ho to sirf aik baar chalti hai. Key badle ya sab keys ki
-had khatam ho jaye to `ALERT_NUMBER` wali chat (bot ka apna number ho
-to apni chat/self-chat) mein likhi khabar jati hai: konsi key ki had
-khatam hui, bot kis key par gaya, kul kitni keys hain. Sab had khatam
-hon to bot doosri awaaz bilkul nahi chalata: saamne walay ko usi
-zuban mein waqfe wala likha message jata hai (awaaz ki had khatam,
-thodi dair baad dobara koshish karein) aur malik ko ittela milti hai.
-Awaaz sirf manzoor-shuda two-part Gemini Kore hai.
-Nayi key lagani ho to Railway variables mein `GEMINI_API_KEY_3`..
-`GEMINI_API_KEY_23` alag variable bana kar, ya `GEMINI_API_KEYS` mein
-comma laga kar barha do; asal keys sirf wahan, code/GitHub mein kabhi
-nahi.
+Pasandeeda awaaz ab Deepgram Ambreen hai (number 1 wali, user order
+2026-12-23): Pakistani Urdu larki ki awaaz, $200 muft credit, card
+nahi chahiye. Railway variables mein `DEEPGRAM_API_KEY` lagao; asal
+key sirf wahan, code/GitHub mein kabhi nahi. Urdu, Shahmukhi Punjabi
+aur Roman Urdu jawab isi awaaz mein jate hain. English/Arabic par ye
+awaaz nahi chalti aur doosri awaaz lagana mana hai: wahan saamne
+walay ko usi zuban mein waqfe wala likha message jata hai. Had/credit
+khatam ho ya key na lagi ho to bhi wohi waqfe wala message jata hai
+aur `ALERT_NUMBER` wali chat (bot ka apna number ho to apni
+chat/self-chat) mein malik ko likhi khabar milti hai.
+Gemini Kore wala two-part code code mein dormant para hai, chalta
+nahi; `GEMINI_API_KEY_*` ab sirf AI chat ke liye hain.
