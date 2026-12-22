@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
-const { initFeatures, handleNonCommand, handleParticipants } = require('./lib/features');
+const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
 const Lock = require('./lib/lock');
 
@@ -274,7 +274,12 @@ async function start() {
         const pinChat = jid.endsWith('@s.whatsapp.net') &&
           (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
         if (isVoiceMessage(msg)) {
-          if (!owner) continue; // awaaz bhi sirf malik number se
+          if (!owner) {
+            // Doosre bande ka voice note: .auto on ho to AI sun kar jawab
+            // deta hai (likha + awaaz wala). Command kabhi nahi chalti.
+            await handleVoiceAuto(sock, msg, OWNER_NUMBER);
+            continue;
+          }
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
           await handleVoice(sock, msg, handleCommand);
