@@ -143,8 +143,9 @@ salaam par pehle awaaz mein وعلیکم السلام, 3 second baad awaaz mein 
 
 ## Malik ko ittela (ALERT_NUMBER)
 
-Railway variables mein `ALERT_NUMBER` lagao (malik ka doosra number,
-asal number sirf wahan, code/GitHub mein kabhi nahi), masalan
+Railway variables mein `ALERT_NUMBER` lagao (malik ka number, ya bot
+ka apna number bhi ho sakta hai — ittela apni chat/self-chat mein
+aaye gi; asal number sirf wahan, code/GitHub mein kabhi nahi), masalan
 `ALERT_NUMBER=923001234567`. Khandan/personal rabta (`FAMILY_CONTACTS`
 wala) likha ya awaaz wala message bheje to is number par foran ghanti
 jaisa likha message aur Urdu awaaz wala note jata hai: "جاوید، ابو جی

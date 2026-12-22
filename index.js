@@ -11,6 +11,7 @@ const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = 
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
+const { wasAlertMessage, looksLikeAlertText } = require('./lib/alert');
 const Lock = require('./lib/lock');
 
 // .env parho (bina kisi extra package ke)
@@ -323,6 +324,10 @@ async function startInner() {
     for (const msg of messages) {
       try {
         if (!msg.message) continue;
+        // Apni bheji hui ittela (ALERT_NUMBER bot ka apna number ho to
+        // self-chat mein fromMe ban kar aati hai): foran chor do, warna
+        // awaaz wali ittela malik ki voice command ban sakti hai (loop).
+        if (wasAlertMessage(msg.key.id)) continue;
         const jid = msg.key.remoteJid || '';
         if (jid.endsWith('@broadcast') || jid === 'status@broadcast') continue;
         const owner = isOwner(msg, OWNER_NUMBER);
@@ -343,6 +348,7 @@ async function startInner() {
           continue;
         }
         const text = messageText(msg);
+        if (msg.key.fromMe && looksLikeAlertText(text)) continue; // apni ittela, loop nahi
         // Sirf number = khufia number ki koshish: delete + jaanch (lib/lock.js)
         if (owner && pinChat && await Lock.handlePinAttempt(sock, msg, text)) continue;
         const parsed = parseCommand(text);
