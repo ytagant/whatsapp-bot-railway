@@ -120,6 +120,7 @@ pm2 logs whatsapp-bot
 - `lib/lock.js` — khufia number wala tala
 - `lib/features.js` — reminder, calc, tarjuma, auto-reply, group hifazat
 - `lib/family.js` — khandan walay rabte (env `FAMILY_CONTACTS`, number code mein nahi)
+- `lib/alert.js` — malik ko ittela (env `ALERT_NUMBER`, number code mein nahi)
 - `lib/voice.js` — voice note se command
 - `lib/utils.js` — madadgar function
 - `.env.example` — copy karke `.env` banao
@@ -139,6 +140,19 @@ Match honay par bot usi `address` se izzat se mukhatib kare ga aur
 `tone` wala lehja rakhe ga. `voiceOnly:true` walay ko har jawab sirf
 awaaz (voice note) mein jaye ga — saada Punjabi, likha kuch nahi;
 salaam par pehle awaaz mein وعلیکم السلام, 3 second baad awaaz mein taaruf.
+
+## Malik ko ittela (ALERT_NUMBER)
+
+Railway variables mein `ALERT_NUMBER` lagao (malik ka doosra number,
+asal number sirf wahan, code/GitHub mein kabhi nahi), masalan
+`ALERT_NUMBER=923001234567`. Khandan/personal rabta (`FAMILY_CONTACTS`
+wala) likha ya awaaz wala message bheje to is number par foran ghanti
+jaisa likha message aur Urdu awaaz wala note jata hai: "جاوید، ابو جی
+کے نمبر سے پیغام آیا ہے، آپ نے وہ چیک کرنا ہے" — likhe message ka
+mukhtasar khulasa ya awaaz ki muddat bhi saath hoti hai. Aam logon par
+koi ittela nahi jati. Aik rabtay par 5 minute mein sirf aik ittela
+(`ALERT_THROTTLE_MS` se badal sakte ho). `ALERT_NUMBER` na lagao to
+ittela band rehti hai.
 
 ## Jaanch (bina number jore)
 
