@@ -182,7 +182,10 @@ tartib se chalti hain: `GEMINI_API_KEY`, phir `GEMINI_API_KEY_2` se
 had khatam ho jaye to `ALERT_NUMBER` wali chat (bot ka apna number ho
 to apni chat/self-chat) mein likhi khabar jati hai: konsi key ki had
 khatam hui, bot kis key par gaya, kul kitni keys hain. Sab had khatam
-hon to bot Edge/Google awaaz par chala jata hai, jawab rukta nahi.
+hon to bot doosri awaaz bilkul nahi chalata: saamne walay ko usi
+zuban mein waqfe wala likha message jata hai (awaaz ki had khatam,
+thodi dair baad dobara koshish karein) aur malik ko ittela milti hai.
+Awaaz sirf manzoor-shuda two-part Gemini Kore hai.
 Nayi key lagani ho to Railway variables mein `GEMINI_API_KEY_3`..
 `GEMINI_API_KEY_10` alag variable bana kar, ya `GEMINI_API_KEYS` mein
 comma laga kar barha do; asal keys sirf wahan, code/GitHub mein kabhi
