@@ -27,17 +27,97 @@ loadEnv();
 const OWNER_NUMBER = normalizeNumber(process.env.OWNER_NUMBER);
 const PHONE_NUMBER = normalizeNumber(process.env.PHONE_NUMBER); // bot wala number, pairing code ke liye
 const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, 'auth_info');
-let sockRef=null, pairCode='', connState='starting';
+const PAIR_CODE_TTL_MS = 90 * 1000; // is ke baad code purana samjho, page par mat dikhao
+let sockRef = null;          // maujooda socket
+let sockReady = false;       // socket WhatsApp se jur kar pairing ke liye tayyar hai (QR/ready mila)
+let sockGen = 0;             // purane socket ke handler nayi session mein dakhal na dein
+let connState = 'starting';
+let pairCode = '', pairCodeAt = 0, pairCodeSock = null, pairError = '';
+let pairRequest = null;      // aik waqt mein aik hi code ki darkhwast
+let reconnectTimer = null, reconnectWipe = false;
+let cachedVersion;
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function clearPairCode() { pairCode = ''; pairCodeAt = 0; pairCodeSock = null; }
+// Code sirf tab dikhao jab wohi socket abhi zinda ho jis par code bana tha,
+// aur code taza ho. Band/purani session ka code lagane par WhatsApp
+// "Couldn't link device" deta hai — yehi ghalat code ki sab se bari wajah thi.
+function freshPairCode() {
+  if (!pairCode || pairCodeSock !== sockRef || !sockReady) return '';
+  if (Date.now() - pairCodeAt > PAIR_CODE_TTL_MS) { clearPairCode(); return ''; }
+  return pairCode;
+}
+function isRegistered() { return !!(sockRef && sockRef.authState.creds.registered); }
+
+async function waitReady(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (sockRef && sockReady) return true;
+    if (!sockRef && reconnectTimer) kickStart(); // intezaar wala timer hai to foran shuru karo
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return !!(sockRef && sockReady);
+}
+
+// Pairing code hamesha zinda, tayyar socket par banao. Tayyar hone se pehle
+// ya band socket par code maangne se code screen par to aa jata hai magar
+// WhatsApp ke paas woh hota hi nahi, is liye phone par ghalat lagta hai.
+function getPairCode() {
+  const fresh = freshPairCode();
+  if (fresh) return Promise.resolve(fresh); // taza code hai to wohi rakho, naya bana kar purana kharab mat karo
+  if (pairRequest) return pairRequest;
+  pairRequest = (async () => {
+    if (!/^\d{10,15}$/.test(PHONE_NUMBER) || PHONE_NUMBER.startsWith('0')) {
+      throw new Error('PHONE_NUMBER ghalat hai: mulk code ke saath likho, masalan 923001234567');
+    }
+    if (isRegistered()) throw new Error('Bot pehle se jura hua hai, code ki zaroorat nahi');
+    if (!(await waitReady(25000))) {
+      throw new Error('Session abhi tayyar nahi hui, chand second baad button dobara dabao');
+    }
+    const sock = sockRef;
+    const code = await sock.requestPairingCode(PHONE_NUMBER);
+    if (sock !== sockRef || !sockReady) { // code bantay bantay session band ho gayi
+      throw new Error('Session band ho gayi thi, naya code banane ke liye button dobara dabao');
+    }
+    pairCode = code; pairCodeAt = Date.now(); pairCodeSock = sock; pairError = '';
+    console.log('Pairing code bana number +' + PHONE_NUMBER + ' ke liye (code yahan nahi likha jata)');
+    return code;
+  })().finally(() => { pairRequest = null; });
+  return pairRequest;
+}
+
 // Railway par pairing code logs mein dhoondhna mushkil hai, is liye chhota web page:
 // /pair?token=PAIR_TOKEN kholo, button dabao, code wahin mile ga. Token ke baghair band.
-const http=require('http');
-http.createServer(async(req,res)=>{const u=new URL(req.url,'http://x');
- if(u.pathname==='/health'){res.end(connState);return;}
- if(u.pathname!=='/pair'||!process.env.PAIR_TOKEN||u.searchParams.get('token')!==process.env.PAIR_TOKEN){res.statusCode=404;res.end('not found');return;}
- if(req.method==='POST'&&sockRef&&!sockRef.authState.creds.registered){try{pairCode=await sockRef.requestPairingCode(PHONE_NUMBER);}catch(e){pairCode='ERROR: '+e.message;}}
- res.setHeader('content-type','text/html; charset=utf-8');
- res.end('<meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:40px"><h2>WhatsApp Bot Pairing</h2><p>State: '+connState+'</p>'+(pairCode?'<h1 style="letter-spacing:4px">'+pairCode+'</h1><p>WhatsApp &gt; Settings &gt; Linked Devices &gt; Link a Device &gt; Link with phone number instead</p>':'')+'<form method=POST><button style="font-size:20px;padding:14px 28px">Naya code banao</button></form><p>Code foran lagao, dair ho to dobara button dabao. Bar bar mat dabao.</p></body>');
-}).listen(process.env.PORT||3000);
+// Ye page bot ki session se alag chalta hai: session band ho jaye tab bhi page zinda rehta hai.
+const http = require('http');
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/health') { res.end(connState); return; }
+  if (u.pathname !== '/pair' || !process.env.PAIR_TOKEN || u.searchParams.get('token') !== process.env.PAIR_TOKEN) {
+    res.statusCode = 404; res.end('not found'); return;
+  }
+  if (req.method === 'POST') {
+    try { await getPairCode(); } catch (e) { pairError = e.message; clearPairCode(); }
+  }
+  const code = freshPairCode();
+  const left = code ? Math.max(0, Math.round((PAIR_CODE_TTL_MS - (Date.now() - pairCodeAt)) / 1000)) : 0;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.end('<meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=15>'
+    + '<body style="font-family:sans-serif;text-align:center;padding:40px"><h2>WhatsApp Bot Pairing</h2>'
+    + '<p>State: ' + esc(connState) + (isRegistered() ? ' (jura hua hai)' : '') + '</p>'
+    + '<p>Code is number ke liye bane ga: <b>+' + esc(PHONE_NUMBER) + '</b><br>Phone par wohi khata khula ho jis ka ye number hai.</p>'
+    + (code
+      ? '<h1 style="letter-spacing:4px">' + esc(code) + '</h1><p>Ye code takreeban ' + left + ' second aur chalega. Foran lagao:<br>WhatsApp &gt; Settings &gt; Linked Devices &gt; Link a Device &gt; Link with phone number instead</p>'
+      : '')
+    + (pairError ? '<p style="color:#b00">' + esc(pairError) + '</p>' : '')
+    + '<form method=POST><button style="font-size:20px;padding:14px 28px">Naya code banao</button></form>'
+    + '<p>Button aik baar dabao aur code ka intezaar karo. Bar bar dabane se purana code kharab ho jata hai.</p></body>');
+}).listen(process.env.PORT || 3000);
+
+// Aik ghalti par pura program band na ho, warna pairing page bhi mar jata hai.
+process.on('unhandledRejection', (e) => console.error('Unhandled:', e && e.message));
 const usePairing = process.argv.includes('--pair') || (!process.argv.includes('--qr') && !!PHONE_NUMBER);
 
 if (process.env.BOT_SELFTEST === '1') {
@@ -47,8 +127,45 @@ if (process.env.BOT_SELFTEST === '1') {
   console.log('Parser:', JSON.stringify(parseCommand('.weather Lahore')));
   console.log('Owner check (ajnabee):', isOwner({ key: { remoteJid: '923001112233@s.whatsapp.net' } }, '923009998877'));
   console.log('Owner check (malik):', isOwner({ key: { remoteJid: '923009998877@s.whatsapp.net' } }, '923009998877'));
+  const numCases = ['03001234567', '+92 300 1234567', '00923001234567', '3001234567', '923001234567'];
+  console.log('Number shakal:', numCases.map((n) => n + ' -> ' + normalizeNumber(n)).join(' | '));
+  if (!numCases.every((n) => normalizeNumber(n) === '923001234567')) { console.error('Number test FAIL'); process.exit(1); }
   ytDlpAvailable().then((ok) => console.log('yt-dlp is machine par:', ok ? 'hai' : 'nahi hai (.yt/.tiktok/.song ke liye lagana hoga)'));
   process.exit(0);
+}
+
+// Purani/bekar session saaf karo taake taza session ban sake.
+// Sirf AUTH_DIR ke andar ki cheezein jati hain; bot-state.json is ke bahar hai, mehfooz rehta hai.
+function clearAuthDir() {
+  const dir = path.resolve(AUTH_DIR);
+  if (dir === '/' || dir === path.resolve(__dirname) || dir.length < 8) {
+    throw new Error('AUTH_DIR khatarnaak hai, saaf nahi kiya: ' + dir);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+// Session dobara shuru karo. Program kabhi band nahi hota, pairing page chalta rehta hai.
+function scheduleStart(delayMs, wipe) {
+  if (reconnectTimer) { reconnectWipe = reconnectWipe || wipe; return; }
+  reconnectWipe = wipe;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    const doWipe = reconnectWipe; reconnectWipe = false;
+    if (doWipe) {
+      try { clearAuthDir(); console.log('Purani session saaf kar di, taza session banegi.'); }
+      catch (e) { console.error('Session saaf nahi hui:', e.message); }
+    }
+    start().catch((e) => { console.error('Start fail:', e.message); scheduleStart(10000, false); });
+  }, delayMs);
+}
+// Pair page par button dabe aur session intezaar mein ho to foran shuru karo.
+function kickStart() {
+  if (!reconnectTimer) return;
+  clearTimeout(reconnectTimer); reconnectTimer = null;
+  const doWipe = reconnectWipe; reconnectWipe = false;
+  if (doWipe) { try { clearAuthDir(); } catch (e) { console.error('Session saaf nahi hui:', e.message); } }
+  start().catch((e) => { console.error('Start fail:', e.message); scheduleStart(10000, false); });
 }
 
 async function start() {
@@ -57,8 +174,11 @@ async function start() {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    Browsers,
   } = require('@whiskeysockets/baileys');
   const pino = require('pino');
+  const gen = ++sockGen;
+  const alive = () => gen === sockGen;
 
   if (!OWNER_NUMBER) {
     console.log('⚠️  OWNER_NUMBER .env mein nahi diya. Bot sirf apni chat (fromMe) ki command chalaye ga.');
@@ -66,68 +186,83 @@ async function start() {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  if (!cachedVersion) {
+    cachedVersion = await fetchLatestBaileysVersion().then((r) => r.version).catch(() => undefined);
+  }
+  if (!alive()) return;
 
   const sock = makeWASocket({
-    version,
+    version: cachedVersion,
     auth: state,
     logger: pino({ level: 'silent' }),
-    browser: ['Episode Kahani Bot', 'Chrome', '1.0.0'],
+    // Pairing code ke liye pehchana hua browser naam zaroori hai; apna banaya
+    // naam rakhne se WhatsApp code qabool nahi karta. Is liye tayyar shakal.
+    browser: Browsers.ubuntu('Chrome'),
     markOnlineOnConnect: false,
+    syncFullHistory: false,
+    generateHighQualityLinkPreview: false,
   });
 
   sockRef = sock;
+  sockReady = false;
+  connState = 'connecting';
   initFeatures(sock);
-  sock.ev.on('group-participants.update', (u)=>handleParticipants(sock,u).catch(()=>{}));
-  sock.ev.on('creds.update', saveCreds);
-
-  // Pairing code wala tareeqa: number pehle se registered na ho to code maango.
-  if (usePairing && !sock.authState.creds.registered && !process.env.PAIR_TOKEN) {
-    if (!PHONE_NUMBER) {
-      console.log('❌ Pairing code ke liye .env mein PHONE_NUMBER do (bot wala number, mulk code ke saath).');
-      console.log('   Ya QR ke liye chalao: npm run qr');
-      process.exit(1);
-    }
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(PHONE_NUMBER);
-        console.log('\n========================================');
-        console.log('  PAIRING CODE:', code);
-        console.log('========================================');
-        console.log('Phone par: WhatsApp > Settings > Linked Devices > Link a Device');
-        console.log('> Link with phone number instead > ye code likho.');
-        console.log('Code thodi dair mein khatam ho jata hai, foran lagao.\n');
-      } catch (err) {
-        console.error('Pairing code nahi mila:', err.message);
-        console.error('Number sahi likha hai? Mulk code ke saath ho, masalan 923001234567. Phir dobara chalao.');
-      }
-    }, 3000);
-  }
+  sock.ev.on('group-participants.update', (u) => { if (alive()) handleParticipants(sock, u).catch(() => {}); });
+  // Purana socket saaf ki hui session mein purani maloomat wapas na likh de.
+  sock.ev.on('creds.update', () => { if (alive()) saveCreds(); });
 
   sock.ev.on('connection.update', (update) => {
+    if (!alive()) return;
     const { connection, lastDisconnect, qr } = update;
-    if (qr && !usePairing) {
-      console.log('\nQR scan karo: WhatsApp > Settings > Linked Devices > Link a Device\n');
-      console.log('QR mode Railway par band hai, pairing code istemal karo.');
+    if (qr) {
+      // QR aana matlab socket WhatsApp se jur gaya aur pairing ke liye tayyar hai.
+      // Pairing code sirf is ke baad maango, pehle maanga code phone par ghalat lagta hai.
+      sockReady = true;
+      if (!usePairing) console.log('QR tayyar hai: WhatsApp > Settings > Linked Devices > Link a Device');
+      else if (!process.env.PAIR_TOKEN && !sock.authState.creds.registered && !freshPairCode()) {
+        getPairCode()
+          .then((code) => console.log('\nPAIRING CODE: ' + code + '\nPhone par: WhatsApp > Settings > Linked Devices > Link a Device > Link with phone number instead > ye code foran likho.\n'))
+          .catch((e) => console.error('Pairing code nahi mila:', e.message));
+      }
     }
     if (connection) connState = connection;
-    if (connection === 'open') { pairCode='';
+    if (connection === 'open') {
+      sockReady = true;
+      clearPairCode(); pairError = '';
       console.log('✅ Bot jur gaya. Kisi chat mein .menu likh kar test karo (sirf malik ka number chalega).');
     }
     if (connection === 'close') {
       const status = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
         ? lastDisconnect.error.output.statusCode : 0;
-      if (status === DisconnectReason.loggedOut) {
-        console.log('❌ WhatsApp se logout ho gaya. auth_info folder hata kar dobara joro.');
-        process.exit(1);
+      const registered = !!sock.authState.creds.registered;
+      // Is socket ka code ab bekar hai, page se foran hatao.
+      sockReady = false;
+      clearPairCode();
+      if (sockRef === sock) sockRef = null;
+      sockGen++; // purane handler ab kuch na karein
+      try { sock.ev.removeAllListeners(); } catch {}
+      // Jurne ke foran baad WhatsApp restart maangta hai (515): session mehfooz rakho.
+      if (status === DisconnectReason.restartRequired) {
+        console.log('WhatsApp ne restart manga, wohi session dobara jod raha hoon...');
+        scheduleStart(1000, false);
+        return;
       }
-      console.log('Connection band hua, 5 second mein dobara koshish...');
-      setTimeout(start, 5000);
+      // Logout/bad session, ya bina jure session khatam: purani session saaf karke
+      // taza banao. Program band nahi hoga, pairing page chalta rahega.
+      const wipe = status === DisconnectReason.loggedOut
+        || status === DisconnectReason.forbidden
+        || status === DisconnectReason.badSession
+        || !registered;
+      console.log('Connection band hua (code ' + status + ', jura hua: ' + (registered ? 'haan' : 'nahi') + '). '
+        + (wipe ? 'Taza session banegi.' : 'Wohi session dobara jodegi.'));
+      const delay = status === DisconnectReason.connectionReplaced ? 30000
+        : wipe && !registered ? 3000 : 5000;
+      scheduleStart(delay, wipe);
     }
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
+    if (type !== 'notify' || !alive()) return;
     for (const msg of messages) {
       try {
         if (!msg.message) continue;
@@ -167,7 +302,10 @@ async function start() {
   });
 }
 
+if (usePairing && !PHONE_NUMBER) {
+  console.log('❌ Pairing code ke liye PHONE_NUMBER do (bot wala number, mulk code ke saath, masalan 923001234567).');
+}
 start().catch((err) => {
-  console.error('Bot start nahi hua:', err.message);
-  process.exit(1);
+  console.error('Bot start nahi hua:', err.message, '— 10 second mein dobara koshish, pairing page chalta rahega.');
+  scheduleStart(10000, false);
 });

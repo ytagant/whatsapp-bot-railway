@@ -45,10 +45,10 @@ npm start
 
 ## Number jorna (pairing code)
 
-1. `.env` mein `PHONE_NUMBER` likho, `npm start` chalao.
-2. Screen par PAIRING CODE aaye ga.
-3. Phone par: WhatsApp > Settings > Linked Devices > Link a Device > **Link with phone number instead** > code likho.
-4. Code thodi dair mein khatam ho jata hai, foran lagao. Khatam ho jaye to bot band karke (Ctrl+C) dobara chalao, naya code mile ga.
+1. `.env` mein `PHONE_NUMBER` likho, `npm start` chalao. Number kisi bhi aam shakal mein chalega (`03001234567`, `+92 300 1234567`, `923001234567`) — bot khud mulk code wali shakal bana leta hai.
+2. Screen par PAIRING CODE aaye ga. Railway par pairing page kholo, button **aik baar** dabao aur intezaar karo; page par woh number bhi likha aata hai jis ke liye code bana hai.
+3. Phone par **wohi khata** khula ho jis ka woh number hai, phir: WhatsApp > Settings > Linked Devices > Link a Device > **Link with phone number instead** > code likho.
+4. Code thodi dair mein khatam ho jata hai, foran lagao. Button bar bar mat dabao, naya code purane ko kharab kar deta hai. Code ghalat lage to aksar wajah ye hoti hai: phone par dusra khata khula tha, ya code purani band session ka tha. Ab bot band session ka code page se khud hata deta hai aur taza session khud bana leta hai — program band nahi hota, pairing page chalta rehta hai, dobara button dabane se taza code mile ga.
 5. Jur jane par "Bot jur gaya" aaye ga. `.menu` likh kar test karo.
 
 ### QR wala tareeqa
@@ -59,7 +59,7 @@ npm run qr
 
 Screen par QR aaye ga, phone se Linked Devices mein ja kar scan karo.
 
-Jurne ki maloomat `auth_info/` folder mein rehti hai. Ye folder kisi ko mat do — jis ke paas ho wo tumhare WhatsApp mein ghus sakta hai. Logout ho jaye to `auth_info/` hata kar dobara joro.
+Jurne ki maloomat `auth_info/` folder mein rehti hai. Ye folder kisi ko mat do — jis ke paas ho wo tumhare WhatsApp mein ghus sakta hai. Logout ho jaye ya bina jure session khatam ho jaye to bot purani session khud saaf karke taza bana leta hai aur pairing page chalta rehta hai; haath se kuch hatane ki zaroorat nahi.
 
 ## Band hone ka khatra aur ehtiyaat
 
