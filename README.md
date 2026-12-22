@@ -19,6 +19,7 @@ Ye apna private WhatsApp bot hai, ANISU BOT jaisa, lekin kisi ajnabee ki machine
 | `.tr <text>` | Urdu/English tarjuma | Tayyar |
 | `.auto on/off` | Khudkaar jawab (default band) | Tayyar |
 | `.group on/off` | Group khush aamdeed + bure lafz/link rok (bot admin ho) | Tayyar |
+| `.voice status/enroll` | Voice note likhai mein badal kar command (muft GROQ_API_KEY chahiye); awaaz milan sirf jaanch hai, pakka saboot nahi, asal hifazat malik number hai | Tayyar |
 | `.yt <link>` | YouTube maloomat + download (480p, 15 MB tak) | yt-dlp lagana hoga (neeche) |
 | `.tiktok <link>` | TikTok download (15 MB tak) | yt-dlp lagana hoga |
 | `.song <naam>` | Gaana dhoondh kar audio (15 MB tak) | yt-dlp lagana hoga |

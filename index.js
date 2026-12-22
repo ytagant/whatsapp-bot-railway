@@ -10,6 +10,7 @@ const path = require('path');
 const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleParticipants } = require('./lib/features');
+const { isVoiceMessage, handleVoice } = require('./lib/voice');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -131,6 +132,11 @@ async function start() {
         if (!msg.message) continue;
         const jid = msg.key.remoteJid || '';
         if (jid.endsWith('@broadcast') || jid === 'status@broadcast') continue;
+        if (isVoiceMessage(msg)) {
+          if (!isOwner(msg, OWNER_NUMBER)) continue; // awaaz bhi sirf malik number se
+          await handleVoice(sock, msg, handleCommand);
+          continue;
+        }
         const text = messageText(msg);
         const parsed = parseCommand(text);
         if (!parsed) { await handleNonCommand(sock, msg, text, OWNER_NUMBER); continue; }
