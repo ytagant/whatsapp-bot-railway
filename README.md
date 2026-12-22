@@ -17,7 +17,7 @@ Ye apna private WhatsApp bot hai, ANISU BOT jaisa, lekin kisi ajnabee ki machine
 | `.remind 10m <kaam>` | Yaad dahani (m minute, h ghanta), `.remind list` | Tayyar |
 | `.calc <hisaab>` | Hisaab kitab, masalan `.calc 250*4+100` | Tayyar, test shuda |
 | `.tr <text>` | Urdu/English tarjuma | Tayyar |
-| `.auto on/off` | Khudkaar jawab (default band): private chat mein har sawal ka AI jawab (Shaheen, Javaid ka agent), salaam par pehle taaruf. `GEMINI_API_KEY` Railway variables mein rakho; key na ho to tayyar jawab jata hai. Har chat 20 jawab/ghanta, kul 100/ghanta | Tayyar |
+| `.auto on/off` | Khudkaar jawab (default band): private chat mein har sawal ka AI jawab (Javaid ka assistant), salaam par pehle taaruf. `GEMINI_API_KEY` Railway variables mein rakho; key na ho to tayyar jawab jata hai. Har chat 20 jawab/ghanta, kul 100/ghanta | Tayyar |
 | `.group on/off` | Group khush aamdeed + bure lafz/link rok (bot admin ho) | Tayyar |
 | `.pin set <number>` | Khufia number wala tala: phir har nayi baat cheet par bot pehle number mangta hai, sahi number par tayyar, ghalat par inkaar. Number wala message bot foran delete karta hai, number hash (scrypt) mein save hota hai, saaf nahi. 30 minute khula rehta hai; `.pin lock` foran band, `.pin change <purana> <naya>`, `.pin off <number>`, `.pin status`. 5 ghalat koshishon par 5 minute rok. PIN sirf private chat mein bhejo, group mein nahi | Tayyar, test shuda |
 | `.voice status/enroll` | Voice note likhai mein badal kar command (muft GROQ_API_KEY chahiye); awaaz milan sirf jaanch hai, pakka saboot nahi, asal hifazat malik number hai | Tayyar |
