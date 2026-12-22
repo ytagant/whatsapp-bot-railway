@@ -119,10 +119,26 @@ pm2 logs whatsapp-bot
 - `lib/commands.js` — saari commands
 - `lib/lock.js` — khufia number wala tala
 - `lib/features.js` — reminder, calc, tarjuma, auto-reply, group hifazat
+- `lib/family.js` — khandan walay rabte (env `FAMILY_CONTACTS`, number code mein nahi)
 - `lib/voice.js` — voice note se command
 - `lib/utils.js` — madadgar function
 - `.env.example` — copy karke `.env` banao
 - `auth_info/` — jurne ke baad banta hai, kisi ko mat do
+
+## Khandan walay rabte (FAMILY_CONTACTS)
+
+Railway variables mein `FAMILY_CONTACTS` JSON array lagao (asal number
+sirf wahan, code/GitHub mein kabhi nahi):
+
+```json
+[{"number":"923001234567","relation":"father","address":"ابو جی","language":"pa","voiceOnly":true,"tone":"bohat izzat, saada Punjabi"}]
+```
+
+Number `0300...`, `+92...` ya `92...` kisi shakal mein ho sakta hai.
+Match honay par bot usi `address` se izzat se mukhatib kare ga aur
+`tone` wala lehja rakhe ga. `voiceOnly:true` walay ko har jawab sirf
+awaaz (voice note) mein jaye ga — saada Punjabi, likha kuch nahi;
+salaam par pehle awaaz mein وعلیکم السلام, 3 second baad awaaz mein taaruf.
 
 ## Jaanch (bina number jore)
 
