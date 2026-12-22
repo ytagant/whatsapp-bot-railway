@@ -11,7 +11,7 @@ const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = 
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
-const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner } = require('./lib/alert');
+const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = require('./lib/alert');
 const { findFamilyContact, } = require('./lib/family');
 const { senderNumber } = require('./lib/utils');
 const Lock = require('./lib/lock');
@@ -260,6 +260,7 @@ async function startInner() {
   sockRef = sock;
   sockReady = false;
   connState = 'connecting';
+  setAlertSock(sock); // key badle/sab had khatam ho to ittela is socket se jaye gi
   initFeatures(sock);
   sock.ev.on('group-participants.update', (u) => { if (alive()) handleParticipants(sock, u).catch(() => {}); });
   // Purana socket saaf ki hui session mein purani maloomat wapas na likh de.
@@ -293,7 +294,7 @@ async function startInner() {
       // Is socket ka code ab bekar hai, page se foran hatao.
       sockReady = false;
       clearPairCode();
-      if (sockRef === sock) sockRef = null;
+      if (sockRef === sock) { sockRef = null; setAlertSock(null); }
       sockGen++; // purane handler ab kuch na karein
       try { sock.ev.removeAllListeners(); } catch {}
       // Jurne ke foran baad WhatsApp restart maangta hai (515): session mehfooz rakho.
@@ -399,7 +400,7 @@ setInterval(() => {
   if (connState === 'open' && sockRef && wsState !== null && wsState !== 1 && stuckMs > 60000) {
     console.error('Watchdog: socket band lagta hai (ws=' + wsState + '), dobara jod raha hoon');
     lastStateAt = Date.now(); connState = 'close'; sockReady = false;
-    const dead = sockRef; sockRef = null; sockGen++;
+    const dead = sockRef; sockRef = null; setAlertSock(null); sockGen++;
     try { dead.ev.removeAllListeners(); } catch {}
     try { if (dead.end) dead.end(undefined); } catch {}
     scheduleStart(3000, false);
@@ -409,7 +410,7 @@ setInterval(() => {
   } else if (connState === 'connecting' && stuckMs > 180000 && !reconnectTimer) {
     console.error('Watchdog: connecting mein 3 minute se atka hai, taza socket banata hoon');
     lastStateAt = Date.now();
-    const dead = sockRef; sockRef = null; sockGen++; sockReady = false;
+    const dead = sockRef; sockRef = null; setAlertSock(null); sockGen++; sockReady = false;
     try { if (dead) dead.ev.removeAllListeners(); } catch {}
     try { if (dead && dead.end) dead.end(undefined); } catch {}
     scheduleStart(3000, false);

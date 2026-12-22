@@ -171,3 +171,18 @@ npm run selftest
 5. Button dabao, code mile ga. WhatsApp > Settings > Linked Devices > Link a Device > Link with phone number instead mein foran lagao.
 6. Jur jaye to kisi chat mein `.menu` likh kar test karo. Sirf malik number ki command chalegi.
 7. Download commands (.yt/.tiktok/.song) band rakhi hain taake $5 credit mahina chale. Chalani hon to `DISABLE_DOWNLOADS=0` karo, magar yt-dlp Railway par alag se lagana hoga aur credit tez khatam hoga.
+
+## Awaaz wali keys ki rotation (GEMINI_API_KEYS)
+
+Pasandeeda awaaz (Gemini Kore) ki muft had khatam ho jaye (429) to bot
+khud agli key par chala jata hai, malik online ho ya na ho. Keys is
+tartib se chalti hain: `GEMINI_API_KEY`, phir `GEMINI_API_KEY_2`, phir
+`GEMINI_API_KEYS` wali comma list (`key3,key4,key5`). Aik hi key do
+jagah lagi ho to sirf aik baar chalti hai. Key badle ya sab keys ki
+had khatam ho jaye to `ALERT_NUMBER` wali chat (bot ka apna number ho
+to apni chat/self-chat) mein likhi khabar jati hai: konsi key ki had
+khatam hui, bot kis key par gaya, kul kitni keys hain. Sab had khatam
+hon to bot Edge/Google awaaz par chala jata hai, jawab rukta nahi.
+Nayi key lagani ho to Railway variables mein `GEMINI_API_KEYS` mein
+comma laga kar barha do; asal keys sirf wahan, code/GitHub mein kabhi
+nahi.
