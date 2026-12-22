@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node --max-old-space-size=384 index.js",
-    "check": "node --check index.js && node --check lib/commands.js && node --check lib/utils.js && node --check lib/features.js && node --check lib/ai.js && node --check lib/tts.js && node --check lib/voice.js && node --check lib/lock.js && node --check lib/family.js && node --check lib/alert.js",
+    "check": "node --check index.js && node --check lib/commands.js && node --check lib/utils.js && node --check lib/features.js && node --check lib/ai.js && node --check lib/tts.js && node --check lib/voice.js && node --check lib/lock.js && node --check lib/family.js && node --check lib/alert.js && node --check lib/names.js",
     "selftest": "BOT_SELFTEST=1 node index.js"
   },
   "dependencies": {

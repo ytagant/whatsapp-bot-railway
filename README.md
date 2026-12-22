@@ -141,6 +141,16 @@ Match honay par bot usi `address` se izzat se mukhatib kare ga aur
 awaaz (voice note) mein jaye ga — saada Punjabi, likha kuch nahi;
 salaam par pehle awaaz mein وعلیکم السلام, 3 second baad awaaz mein taaruf.
 
+## Saamne wale ka naam
+
+Naam maloom ho (save shuda rabte ka pushName, ya banda khud bata
+de) to bot izzat se mukhatib karta hai — bhai Kashif / sir Kashif —
+salaam aur kabhi kabhar jawab mein, har jumle mein nahi. Naya
+number ho aur naam maloom na ho to taaruf ke baad aik hi baar
+narmi se naam poochha jata hai; bataya gaya naam number ke saath
+volume par `ai-names.json` mein mehfooz rehta hai. Khandan aur
+malik se naam kabhi nahi poochha jata.
+
 ## Malik ko ittela (ALERT_NUMBER)
 
 Railway variables mein `ALERT_NUMBER` lagao (malik ka number, ya bot
