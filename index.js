@@ -11,6 +11,7 @@ const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = 
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleParticipants } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
+const Lock = require('./lib/lock');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -132,15 +133,31 @@ async function start() {
         if (!msg.message) continue;
         const jid = msg.key.remoteJid || '';
         if (jid.endsWith('@broadcast') || jid === 'status@broadcast') continue;
+        const owner = isOwner(msg, OWNER_NUMBER);
+        // Khufia number wali chat: malik ki bot se private chat ya apni chat.
+        const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
+        const pinChat = jid.endsWith('@s.whatsapp.net') &&
+          (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
         if (isVoiceMessage(msg)) {
-          if (!isOwner(msg, OWNER_NUMBER)) continue; // awaaz bhi sirf malik number se
+          if (!owner) continue; // awaaz bhi sirf malik number se
+          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+          Lock.touchSession();
           await handleVoice(sock, msg, handleCommand);
           continue;
         }
         const text = messageText(msg);
+        // Sirf number = khufia number ki koshish: delete + jaanch (lib/lock.js)
+        if (owner && pinChat && await Lock.handlePinAttempt(sock, msg, text)) continue;
         const parsed = parseCommand(text);
-        if (!parsed) { await handleNonCommand(sock, msg, text, OWNER_NUMBER); continue; }
-        if (!isOwner(msg, OWNER_NUMBER)) continue; // private mode: ajnabee ignore
+        if (!parsed) {
+          if (owner && pinChat && Lock.hasPin() && !Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+          await handleNonCommand(sock, msg, text, OWNER_NUMBER); continue;
+        }
+        if (!owner) continue; // private mode: ajnabee ignore
+        if (!Lock.isUnlocked() && parsed.name !== 'pin' && parsed.name !== 'lock') {
+          await Lock.askPin(sock, jid); continue;
+        }
+        Lock.touchSession();
         console.log(`Command .${parsed.name} ${parsed.args}`.trim());
         await handleCommand(sock, msg, parsed);
       } catch (err) {

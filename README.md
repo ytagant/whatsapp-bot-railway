@@ -19,6 +19,7 @@ Ye apna private WhatsApp bot hai, ANISU BOT jaisa, lekin kisi ajnabee ki machine
 | `.tr <text>` | Urdu/English tarjuma | Tayyar |
 | `.auto on/off` | Khudkaar jawab (default band) | Tayyar |
 | `.group on/off` | Group khush aamdeed + bure lafz/link rok (bot admin ho) | Tayyar |
+| `.pin set <number>` | Khufia number wala tala: phir har nayi baat cheet par bot pehle number mangta hai, sahi number par tayyar, ghalat par inkaar. Number wala message bot foran delete karta hai, number hash (scrypt) mein save hota hai, saaf nahi. 30 minute khula rehta hai; `.pin lock` foran band, `.pin change <purana> <naya>`, `.pin off <number>`, `.pin status`. 5 ghalat koshishon par 5 minute rok. PIN sirf private chat mein bhejo, group mein nahi | Tayyar, test shuda |
 | `.voice status/enroll` | Voice note likhai mein badal kar command (muft GROQ_API_KEY chahiye); awaaz milan sirf jaanch hai, pakka saboot nahi, asal hifazat malik number hai | Tayyar |
 | `.yt <link>` | YouTube maloomat + download (480p, 15 MB tak) | yt-dlp lagana hoga (neeche) |
 | `.tiktok <link>` | TikTok download (15 MB tak) | yt-dlp lagana hoga |
@@ -116,6 +117,9 @@ pm2 logs whatsapp-bot
 
 - `index.js` — bot shuru karna, jorna (pairing code / QR), private mode
 - `lib/commands.js` — saari commands
+- `lib/lock.js` — khufia number wala tala
+- `lib/features.js` — reminder, calc, tarjuma, auto-reply, group hifazat
+- `lib/voice.js` — voice note se command
 - `lib/utils.js` — madadgar function
 - `.env.example` — copy karke `.env` banao
 - `auth_info/` — jurne ke baad banta hai, kisi ko mat do
