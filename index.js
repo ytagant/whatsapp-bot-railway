@@ -15,7 +15,7 @@ const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = r
 const { findFamilyContact, } = require('./lib/family');
 const { senderNumber } = require('./lib/utils');
 const Lock = require('./lib/lock');
-const { wasBotSent, noteOwnerManual, isOwnerActive, trackBotSends } = require('./lib/owner-activity');
+const { wasBotSent, noteOwnerManual, isOwnerActive, queuePending, trackBotSends } = require('./lib/owner-activity');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -349,9 +349,14 @@ async function startInner() {
           noteOwnerManual(jid);
           continue;
         }
-        // Malik is chat mein baat kar raha hai: aanay walay message par
-        // bhi bot khamosh rahe, jawab/ittela se dakhal na de.
-        if (!msg.key.fromMe && isOwnerActive(jid)) continue;
+        // Malik is chat mein baat kar raha hai: bot dakhal na de, magar
+        // message phenko bhi mat. Malik khud jawab na de aur chat band
+        // kar de to khamoshi (3 minute) khatam hote hi yehi chhoota
+        // hua message dobara chala kar bot us ka jawab de de ga.
+        if (!msg.key.fromMe && isOwnerActive(jid)) {
+          queuePending(jid, msg, (m) => sock.ev.emit('messages.upsert', { messages: [m], type: 'notify' }));
+          continue;
+        }
         if (isVoiceMessage(msg)) {
           // Khandan/test rabta malik walay number se awaaz bheje to
           // ittela pehle, phir command wala raasta. fromMe (apni
