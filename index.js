@@ -15,6 +15,7 @@ const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = r
 const { findFamilyContact, } = require('./lib/family');
 const { senderNumber } = require('./lib/utils');
 const Lock = require('./lib/lock');
+const { wasBotSent, noteOwnerManual, isOwnerActive, trackBotSends } = require('./lib/owner-activity');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -257,6 +258,7 @@ async function startInner() {
     generateHighQualityLinkPreview: false,
   });
 
+  trackBotSends(sock); // bot ki bheji ID yaad rakho, malik ka khud bheja alag pehchano
   sockRef = sock;
   sockReady = false;
   connState = 'connecting';
@@ -338,6 +340,18 @@ async function startInner() {
         const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
         const pinChat = jid.endsWith('@s.whatsapp.net') &&
           (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
+        // Malik khud kisi chat mein likh/bol raha hai (fromMe magar bot
+        // ki bheji ID nahi, aur apni chat bhi nahi): bot dakhal na de.
+        // Khaas tor par malik ki awaaz ko bot apna command na samjhe.
+        // Is chat mein khamoshi ki muddat lag jati hai; muddat ke baad
+        // aanay walay naye message ka jawab bot phir de ga.
+        if (msg.key.fromMe && !pinChat && !wasBotSent(msg.key.id)) {
+          noteOwnerManual(jid);
+          continue;
+        }
+        // Malik is chat mein baat kar raha hai: aanay walay message par
+        // bhi bot khamosh rahe, jawab/ittela se dakhal na de.
+        if (!msg.key.fromMe && isOwnerActive(jid)) continue;
         if (isVoiceMessage(msg)) {
           // Khandan/test rabta malik walay number se awaaz bheje to
           // ittela pehle, phir command wala raasta. fromMe (apni
