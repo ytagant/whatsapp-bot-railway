@@ -15,7 +15,7 @@ const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = r
 const { findFamilyContact, } = require('./lib/family');
 const { senderNumber } = require('./lib/utils');
 const Lock = require('./lib/lock');
-const { wasBotSent, noteOwnerManual, isOwnerActive, queuePending, trackBotSends } = require('./lib/owner-activity');
+const { wasBotSent, wasRecentBotSend, noteOwnerManual, isOwnerActive, queuePending, trackBotSends } = require('./lib/owner-activity');
 
 // .env parho (bina kisi extra package ke)
 function loadEnv() {
@@ -365,21 +365,30 @@ async function startInner() {
         const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
         const pinChat = jid.endsWith('@s.whatsapp.net') &&
           (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
+        // Chat ki pehchan asal number se rakho: wohi chat kabhi @lid
+        // kabhi phone JID se aati hai; alag alag pehchan ho to khamoshi
+        // aik shakal par lagti aur doosri par jawab rukta/badhata tha.
+        const isPrivateJid = jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net');
+        const otherNum = isPrivateJid ? senderNumber(msg) : '';
+        const activityJid = otherNum ? otherNum + '@s.whatsapp.net' : jid;
         // Malik khud kisi chat mein likh/bol raha hai (fromMe magar bot
         // ki bheji ID nahi, aur apni chat bhi nahi): bot dakhal na de.
-        // Khaas tor par malik ki awaaz ko bot apna command na samjhe.
-        // Is chat mein khamoshi ki muddat lag jati hai; muddat ke baad
-        // aanay walay naye message ka jawab bot phir de ga.
-        if (msg.key.fromMe && !pinChat && !wasBotSent(msg.key.id)) {
-          noteOwnerManual(jid);
+        // Bot ke apne jawab ki goonj bhi fromMe aati hai aur kabhi
+        // bhejna mukammal honay se pehle aa jati hai; woh malik ka
+        // message NAHI hai — use malik samajhne se har chat khamosh
+        // ho jati thi aur bot kisi ko jawab nahi deta tha.
+        if (msg.key.fromMe && !pinChat && !wasBotSent(msg.key.id)
+            && !wasRecentBotSend(jid) && !wasRecentBotSend(activityJid)) {
+          noteOwnerManual(activityJid);
           continue;
         }
+        if (msg.key.fromMe && !pinChat) continue; // bot ki apni goonj, kuch na karo
         // Malik is chat mein baat kar raha hai: bot dakhal na de, magar
         // message phenko bhi mat. Malik khud jawab na de aur chat band
-        // kar de to khamoshi (3 minute) khatam hote hi yehi chhoota
+        // kar de to khamoshi (30 second) khatam hote hi yehi chhoota
         // hua message dobara chala kar bot us ka jawab de de ga.
-        if (!msg.key.fromMe && isOwnerActive(jid)) {
-          queuePending(jid, msg, (m) => {
+        if (!msg.key.fromMe && isOwnerActive(activityJid)) {
+          queuePending(activityJid, msg, (m) => {
           const emit = (tries) => {
             if (sockRef && connState === 'open') sockRef.ev.emit('messages.upsert', { messages: [m], type: 'notify' });
             else if (tries < 12) setTimeout(() => emit(tries + 1), 5000).unref();
