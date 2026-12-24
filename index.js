@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
-const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants } = require('./lib/features');
+const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, isAutoReplyOn } = require('./lib/features');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
 const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = require('./lib/alert');
 const { findFamilyContact, } = require('./lib/family');
@@ -46,6 +46,7 @@ let starting = false;         // aik waqt mein aik hi start()
 let shuttingDown = false;
 let msgQueue = Promise.resolve();
 let msgQueued = 0;
+let lastInboundAt = 0, lastHandledAt = Date.now(), handledCount = 0, queueSince = 0;
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -106,8 +107,15 @@ const server = http.createServer(async (req, res) => {
   let u;
   try { u = new URL(req.url, 'http://x'); } catch { res.statusCode = 400; res.end('bad request'); return; }
   if (u.pathname === '/health') {
-    // Railway/monitor ke liye: state text hi rehta hai (open/connecting/close)
     res.setHeader('cache-control', 'no-store');
+    if (u.searchParams.get('detail') === '1') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ state: connState, autoReply: isAutoReplyOn(), queue: msgQueued,
+        uptimeSec: Math.round(process.uptime()), handled: handledCount,
+        lastInboundAgoSec: lastInboundAt ? Math.round((Date.now()-lastInboundAt)/1000) : null,
+        lastHandledAgoSec: lastHandledAt ? Math.round((Date.now()-lastHandledAt)/1000) : null }));
+      return;
+    }
     res.end(connState); return;
   }
   if (u.pathname !== '/pair' || !process.env.PAIR_TOKEN || u.searchParams.get('token') !== process.env.PAIR_TOKEN) {
@@ -324,6 +332,7 @@ async function startInner() {
     // Aik ke baad aik: media/AI walay message ikatthe chal kar memory
     // na bhar dein. Queue bohat lambi ho jaye to naye chor do (spam).
     if (msgQueued > 100) { console.error('Message queue bhari hai, ye batch chora'); return; }
+    lastInboundAt = Date.now(); if (!msgQueued) queueSince = Date.now();
     msgQueued += messages.length;
     msgQueue = msgQueue.then(async () => {
     for (const msg of messages) {
@@ -354,7 +363,14 @@ async function startInner() {
         // kar de to khamoshi (3 minute) khatam hote hi yehi chhoota
         // hua message dobara chala kar bot us ka jawab de de ga.
         if (!msg.key.fromMe && isOwnerActive(jid)) {
-          queuePending(jid, msg, (m) => sock.ev.emit('messages.upsert', { messages: [m], type: 'notify' }));
+          queuePending(jid, msg, (m) => {
+          const emit = (tries) => {
+            if (sockRef && connState === 'open') sockRef.ev.emit('messages.upsert', { messages: [m], type: 'notify' });
+            else if (tries < 12) setTimeout(() => emit(tries + 1), 5000).unref();
+            else console.error('Pending jawab: socket na mila, message reh gaya');
+          };
+          emit(0);
+        });
           continue;
         }
         if (isVoiceMessage(msg)) {
@@ -397,7 +413,7 @@ async function startInner() {
         await handleCommand(sock, msg, parsed);
       } catch (err) {
         console.error('Message handle fail:', err && err.message);
-      } finally { msgQueued = Math.max(0, msgQueued - 1); }
+      } finally { msgQueued = Math.max(0, msgQueued - 1); handledCount += 1; lastHandledAt = Date.now(); if (!msgQueued) queueSince = 0; }
     }
     }).catch((e) => console.error('Message queue fail:', e && e.message));
   });
@@ -415,8 +431,16 @@ setInterval(() => {
     console.log('Watchdog: state=' + connState + ' memory=' + mb + 'MB uptime=' + Math.round(process.uptime() / 3600) + 'h');
   }
   const stuckMs = Date.now() - lastStateAt;
+  // Aik message AI/TTS/send par latak jaye to serial queue sab ke
+  // jawab rok deti thi aur health phir bhi open dikhta tha. 3 minute
+  // se zyada atki queue par process dobara shuru (Railway restart,
+  // session volume par mehfooz hai).
+  if (msgQueued > 0 && queueSince && Date.now() - queueSince > 180000 && Date.now() - lastHandledAt > 180000) {
+    console.error('Watchdog: message queue 3 minute se atki hai (queue=' + msgQueued + '), process dobara shuru kar raha hoon');
+    process.exit(1);
+  }
   const wsState = sockRef && sockRef.ws ? sockRef.ws.readyState : null; // 1=open, 3=closed
-  if (connState === 'open' && sockRef && wsState !== null && wsState !== 1 && stuckMs > 60000) {
+  if (connState === 'open' && sockRef && (wsState === 2 || wsState === 3) && stuckMs > 60000) { // Baileys ws.readyState aksar undefined hota hai; use band samajh kar sehatmand socket har minute marna hi asal bug tha
     console.error('Watchdog: socket band lagta hai (ws=' + wsState + '), dobara jod raha hoon');
     lastStateAt = Date.now(); connState = 'close'; sockReady = false;
     const dead = sockRef; sockRef = null; setAlertSock(null); sockGen++;
