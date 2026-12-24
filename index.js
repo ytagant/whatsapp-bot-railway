@@ -47,6 +47,7 @@ let shuttingDown = false;
 let msgQueue = Promise.resolve();
 let msgQueued = 0;
 let lastInboundAt = 0, lastHandledAt = Date.now(), handledCount = 0, queueSince = 0;
+let lastCloseCode = 0, lastCloseAt = 0;
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,7 +61,10 @@ function freshPairCode() {
   if (Date.now() - pairCodeAt > PAIR_CODE_TTL_MS) { clearPairCode(); return ''; }
   return pairCode;
 }
-function isRegistered() { return !!(sockRef && sockRef.authState.creds.registered); }
+function isRegistered() {
+  const creds = sockRef && sockRef.authState && sockRef.authState.creds;
+  return !!(creds && (creds.registered || (creds.me && creds.me.id)));
+}
 
 async function waitReady(ms) {
   const end = Date.now() + ms;
@@ -111,6 +115,8 @@ const server = http.createServer(async (req, res) => {
     if (u.searchParams.get('detail') === '1') {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ state: connState, autoReply: isAutoReplyOn(), queue: msgQueued,
+        registered: isRegistered(), needsPairing: !isRegistered(), ready: sockReady,
+        reconnectAttempts, lastCloseCode, lastCloseAgoSec: lastCloseAt ? Math.round((Date.now()-lastCloseAt)/1000) : null,
         uptimeSec: Math.round(process.uptime()), handled: handledCount,
         lastInboundAgoSec: lastInboundAt ? Math.round((Date.now()-lastInboundAt)/1000) : null,
         lastHandledAgoSec: lastHandledAt ? Math.round((Date.now()-lastHandledAt)/1000) : null }));
@@ -280,6 +286,7 @@ async function startInner() {
     if (!alive()) return;
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
+      lastStateAt = Date.now(); // pairing ka intezaar atka hua connecting nahi hai; watchdog ise na mare
       // QR aana matlab socket WhatsApp se jur gaya aur pairing ke liye tayyar hai.
       // Pairing code sirf is ke baad maango, pehle maanga code phone par ghalat lagta hai.
       sockReady = true;
@@ -300,7 +307,8 @@ async function startInner() {
     if (connection === 'close') {
       const status = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
         ? lastDisconnect.error.output.statusCode : 0;
-      const registered = !!sock.authState.creds.registered;
+      const registered = !!(sock.authState.creds.registered
+        || (sock.authState.creds.me && sock.authState.creds.me.id));
       // Is socket ka code ab bekar hai, page se foran hatao.
       sockReady = false;
       clearPairCode();
@@ -313,16 +321,24 @@ async function startInner() {
         scheduleStart(1000, false);
         return;
       }
-      // Logout/bad session, ya bina jure session khatam: purani session saaf karke
-      // taza banao. Program band nahi hoga, pairing page chalta rahega.
-      const wipe = status === DisconnectReason.loggedOut
-        || status === DisconnectReason.forbidden
-        || status === DisconnectReason.badSession
-        || !registered;
+      lastCloseCode = status; lastCloseAt = Date.now();
+      // Session sirf asal logout (401) par saaf karo. 408 timedOut /
+      // connectionLost, 428 connectionClosed, 440 connectionReplaced,
+      // 500 badSession, 503 unavailableService par session mehfooz rakho:
+      // pehle !registered par har bandish par wipe ho jata tha, is liye
+      // pairing wali session har ~3 minute mein mit kar loop ban gaya tha
+      // aur code lagana hi namumkin ho gaya tha. Bina juri session bhi
+      // wohi creds rakh kar dobara pairing ke liye tayyar hogi.
+      const wipe = status === DisconnectReason.loggedOut;
       console.log('Connection band hua (code ' + status + ', jura hua: ' + (registered ? 'haan' : 'nahi') + '). '
-        + (wipe ? 'Taza session banegi.' : 'Wohi session dobara jodegi.'));
+        + (wipe ? 'Logout hai, taza session banegi, dobara pairing lage gi.'
+          : registered ? 'Wohi session mehfooz rakh kar dobara jodegi.'
+          : 'Session mehfooz hai, pairing ka intezaar hai.'));
+      // Bina juri / bar bar band honay par backoff wala waqfa (scheduleStart
+      // >=5000 par waqfa barhata hai, had 5 minute); pair page se code
+      // maangne par kickStart foran shuru kar deta hai.
       const delay = status === DisconnectReason.connectionReplaced ? 30000
-        : wipe && !registered ? 3000 : 5000;
+        : !registered ? 10000 : 5000;
       scheduleStart(delay, wipe);
     }
   });
@@ -450,7 +466,10 @@ setInterval(() => {
   } else if (!sockRef && !reconnectTimer && !starting && connState !== 'open') {
     console.error('Watchdog: socket nahi aur reconnect bhi nahi laga, shuru kar raha hoon');
     scheduleStart(3000, false);
-  } else if (connState === 'connecting' && stuckMs > 180000 && !reconnectTimer) {
+  } else if (connState === 'connecting' && !sockReady && stuckMs > 180000 && !reconnectTimer) {
+    // sockReady (QR/pairing tayyar) ho to ye atka nahi, malik ke code
+    // lagane ka intezaar hai. Pehle watchdog 3 minute par yehi socket
+    // maar deta tha, phir 408 + wipe se disconnect loop banta tha.
     console.error('Watchdog: connecting mein 3 minute se atka hai, taza socket banata hoon');
     lastStateAt = Date.now();
     const dead = sockRef; sockRef = null; setAlertSock(null); sockGen++; sockReady = false;
