@@ -273,6 +273,16 @@ async function startInner() {
   });
 
   trackBotSends(sock); // bot ki bheji ID yaad rakho, malik ka khud bheja alag pehchano
+  // Pohanchne ka saboot: bot ke bheje message ki halat (2=server,
+  // 3=pohancha, 4=parha gaya) log karo. Sirf "bhej diya" kaafi
+  // nahi — button card relay ho kar bhi phone par nahi dikhta tha.
+  sock.ev.on('messages.update', (updates) => {
+    for (const u of updates || []) {
+      if (u.key && wasBotSent(u.key.id) && u.update && u.update.status) {
+        console.log(`Jawab ki halat: id=${u.key.id} status=${u.update.status}`);
+      }
+    }
+  });
   sockRef = sock;
   sockReady = false;
   connState = 'connecting';
