@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
-const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, isAutoReplyOn } = require('./lib/features');
+const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
+const { getStoredMessage } = require('./lib/polls');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
 const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = require('./lib/alert');
 const { findFamilyContact, } = require('./lib/family');
@@ -268,6 +269,8 @@ async function startInner() {
     // naam rakhne se WhatsApp code qabool nahi karta. Is liye tayyar shakal.
     browser: Browsers.ubuntu('Chrome'),
     markOnlineOnConnect: false,
+    // Poll creation message store se wapas do (vote decryption/retry).
+    getMessage: async (key) => getStoredMessage(key),
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
   });
@@ -277,6 +280,10 @@ async function startInner() {
   // 3=pohancha, 4=parha gaya) log karo. Sirf "bhej diya" kaafi
   // nahi — button card relay ho kar bhi phone par nahi dikhta tha.
   sock.ev.on('messages.update', (updates) => {
+    // Poll vote agar messages.update se aaye to woh bhi chalao.
+    if ((updates || []).some((u) => u.update && u.update.pollUpdates)) {
+      handlePollUpdates(sock, updates, OWNER_NUMBER).catch(() => {});
+    }
     for (const u of updates || []) {
       if (u.key && wasBotSent(u.key.id) && u.update && u.update.status) {
         console.log(`Jawab ki halat: id=${u.key.id} status=${u.update.status}`);
@@ -406,6 +413,13 @@ async function startInner() {
           };
           emit(0);
         });
+          continue;
+        }
+        // Poll vote: option par tap hua hai, wohi ikhtiyar chalao.
+        // Malik khamoshi wala queue upar lag chuka hai, is liye
+        // malik baat kar raha ho to vote bhi intezaar kare ga.
+        if (msg.message && msg.message.pollUpdateMessage) {
+          await handlePollVote(sock, msg, OWNER_NUMBER);
           continue;
         }
         if (isVoiceMessage(msg)) {
