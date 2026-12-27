@@ -7,7 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { isOwner, messageText, parseCommand, parseOwnerSend, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
+const { isOwner, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
 const { getStoredMessage } = require('./lib/polls');
@@ -48,6 +48,11 @@ let shuttingDown = false;
 let msgQueue = Promise.resolve();
 let msgQueued = 0;
 let lastInboundAt = 0, lastHandledAt = Date.now(), handledCount = 0, queueSince = 0;
+// Malik pehle akela number bhejta hai, phir "Message sand kro" kehta
+// hai (2026-12-27 screenshot). Number yahan 5 minute yaad rehta hai;
+// bheja tabhi jata hai jab baad mein bhejne ka hukm aaye.
+const PENDING_SEND_TTL_MS = 5 * 60 * 1000;
+const pendingSendNumber = new Map(); // chat pehchan -> { number, at }
 let lastCloseCode = 0, lastCloseAt = 0;
 
 function esc(s) {
@@ -193,15 +198,44 @@ if (process.env.BOT_SELFTEST === '1') {
     ['میسج بھیجو 03001234567', '03001234567'],
     ['پیغام بھیج دو +92 300 1234567', '+92 300 1234567'],
     ['اس نمبر کو میسج بھیجو 03001234567', '03001234567'],
+    ['میسج سینڈ کرو 03001234567', '03001234567'],
     ['message bhejo 03001234567', '03001234567'],
+    ['Message sand kro 03176956146', '03176956146'],
+    ['message send karo 03001234567', '03001234567'],
+    ['msg bhejo 03001234567', '03001234567'],
+    ['send message 03001234567', '03001234567'],
+    ['03001234567 ko message bhejo', '03001234567'],
+    ['03001234567 کو میسج بھیجو', '03001234567'],
     ['السلام علیکم', null],
-    ['03001234567', null], // sirf number = PIN ki koshish, hukm nahi
+    ['03001234567', null], // sirf number hukm nahi, yaad rakha jata hai
     ['میسج بھیجو', null],
+    ['Message sand kro', null], // bina number: parseOwnerSendBare wala rasta
   ];
   if (!hukmCases.every(([t, want]) => parseOwnerSend(t) === want)) {
-    console.error('Urdu hukm test FAIL'); process.exit(1);
+    console.error('Urdu/Roman hukm test FAIL'); process.exit(1);
   }
-  console.log('Send hukm test OK (.send + Urdu, ghalat number rukta hai)');
+  const bareCases = [
+    ['Message sand kro', true], ['message send karo', true],
+    ['msg bhejo', true], ['میسج بھیجو', true], ['send karo', true],
+    ['السلام علیکم', false], ['menu', false], ['Message sand kro 03001234567', false],
+  ];
+  if (!bareCases.every(([t, want]) => parseOwnerSendBare(t) === want)) {
+    console.error('Bina-number hukm test FAIL'); process.exit(1);
+  }
+  const bareNumCases = [
+    ['03176956146', '923176956146'], ['+92 317 6956146', '923176956146'],
+    ['۰۳۱۷۶۹۵۶۱۴۶', '923176956146'], ['3176956146', '923176956146'],
+    ['12345', ''], ['04235712345', ''], ['0317695614', ''],
+    ['03176956146 ko', ''], ['hello', ''],
+  ];
+  if (!bareNumCases.every(([t, want]) => parseBarePkMobile(t) === want)) {
+    console.error('Akela number test FAIL'); process.exit(1);
+  }
+  if (!parseCommand('.menu') || parseCommand('.menu').name !== 'menu'
+      || !parseCommand('. menu') || parseCommand('. menu').name !== 'menu') {
+    console.error('Menu parser test FAIL'); process.exit(1);
+  }
+  console.log('Send hukm test OK (Urdu + Roman + do-message wali shakal, ghalat number rukta hai)');
   ytDlpAvailable().then((ok) => console.log('yt-dlp is machine par:', ok ? 'hai' : 'nahi hai (.yt/.tiktok/.song ke liye lagana hoga)'));
   process.exit(0);
 }
@@ -398,14 +432,21 @@ async function startInner() {
         const jid = msg.key.remoteJid || '';
         if (jid.endsWith('@broadcast') || jid === 'status@broadcast') continue;
         const owner = isOwner(msg, OWNER_NUMBER);
-        // Khufia number wali chat: malik ki bot se private chat ya apni chat.
-        const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
-        const pinChat = jid.endsWith('@s.whatsapp.net') &&
-          (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER);
         // Chat ki pehchan asal number se rakho: wohi chat kabhi @lid
         // kabhi phone JID se aati hai; alag alag pehchan ho to khamoshi
         // aik shakal par lagti aur doosri par jawab rukta/badhata tha.
         const isPrivateJid = jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net');
+        // Hukm wali chat: malik ki bot se private chat, ya bot walay
+        // number ki apni chat (self chat). @lid par chatNum asal number
+        // nahi hota, is liye malik ka aaya hua private message hi kaafi
+        // pehchan hai; fromMe mein sirf apni/malik wali chat, warna
+        // malik kisi aur ki chat mein likhe to hukm wahan chal jaye ga.
+        // Note: malik ke asal number ki "Personal notes" chat bot dekh
+        // hi nahi sakta — hukm bot walay number ki chat mein likhna hai.
+        const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
+        const pinChat = isPrivateJid &&
+          (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER
+            || (!msg.key.fromMe && owner));
         const otherNum = isPrivateJid ? senderNumber(msg) : '';
         const activityJid = otherNum ? otherNum + '@s.whatsapp.net' : jid;
         // Malik khud kisi chat mein likh/bol raha hai (fromMe magar bot
@@ -466,17 +507,57 @@ async function startInner() {
         }
         const text = messageText(msg);
         if (msg.key.fromMe && looksLikeAlertText(text)) continue; // apni ittela, loop nahi
-        // Sirf number = khufia number ki koshish: delete + jaanch (lib/lock.js)
+        // Sirf number = khufia number ki koshish: delete + jaanch
+        // (lib/lock.js). Poora mobile number PIN nahi gina jata.
         if (owner && pinChat && await Lock.handlePinAttempt(sock, msg, text)) continue;
-        // Malik ka Urdu hukm: "میسج بھیجو 03001234567" — sirf malik
-        // ki private chat se, PIN tala khula ho tab. Aam banda ye
-        // likhe to hukm nahi chalta, aam jawab wala rasta chalta hai.
+        // Malik ka andaz: pehle akela number, phir "Message sand kro".
+        // Akela sahi mobile number yaad rakho aur bata do; bheja tabhi
+        // jaye ga jab baad mein bhejne ka hukm aaye ga.
+        if (owner && pinChat) {
+          const bareNumber = parseBarePkMobile(text);
+          if (bareNumber) {
+            pendingSendNumber.set(activityJid, { number: bareNumber, at: Date.now() });
+            await sock.sendMessage(jid, { text:
+              `نمبر مل گیا: +${bareNumber}\nاب لکھو: Message sand kro\nتو میں اس نمبر کو سلام اور آواز والا پیغام بھیج دوں گا۔` });
+            continue;
+          }
+        }
+        // Malik ka hukm: "میسج بھیجو 03001234567" / "Message sand kro
+        // 03001234567" — sirf malik ki private chat se, PIN tala khula
+        // ho tab. Aam banda ye likhe to hukm nahi chalta, aam jawab
+        // wala rasta chalta hai.
         const sendArgs = (owner && pinChat) ? parseOwnerSend(text) : null;
         if (sendArgs !== null) {
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
-          console.log('Command .send (Urdu hukm)');
+          pendingSendNumber.delete(activityJid);
+          console.log('Command .send (Urdu/Roman hukm)');
           await handleCommand(sock, msg, { name: 'send', args: sendArgs });
+          continue;
+        }
+        // Bina number ke hukm: "Message sand kro" — pehle wala yaad
+        // rakha number istemal karo, 5 minute se purana ho to nahi.
+        if (owner && pinChat && parseOwnerSendBare(text)) {
+          const pending = pendingSendNumber.get(activityJid);
+          if (!pending || Date.now() - pending.at > PENDING_SEND_TTL_MS) {
+            pendingSendNumber.delete(activityJid);
+            await sock.sendMessage(jid, { text:
+              'پہلے نمبر بھیجو، پھر لکھو: Message sand kro\nیا ایک ساتھ لکھو: Message sand kro 03001234567' });
+            continue;
+          }
+          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+          Lock.touchSession();
+          pendingSendNumber.delete(activityJid);
+          console.log('Command .send (pehle number, phir hukm)');
+          await handleCommand(sock, msg, { name: 'send', args: pending.number });
+          continue;
+        }
+        // Bina dot ke "menu" / "مینو" bhi malik ki chat mein chale.
+        if (owner && pinChat && /^(menu|مینو)$/i.test(text.trim())) {
+          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+          Lock.touchSession();
+          console.log('Command .menu (bina dot)');
+          await handleCommand(sock, msg, { name: 'menu', args: '' });
           continue;
         }
         const parsed = parseCommand(text);
