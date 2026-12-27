@@ -7,7 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { isOwner, messageText, parseCommand, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
+const { isOwner, messageText, parseCommand, parseOwnerSend, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
 const { getStoredMessage } = require('./lib/polls');
@@ -182,6 +182,26 @@ if (process.env.BOT_SELFTEST === '1') {
   const numCases = ['03001234567', '+92 300 1234567', '00923001234567', '3001234567', '923001234567'];
   console.log('Number shakal:', numCases.map((n) => n + ' -> ' + normalizeNumber(n)).join(' | '));
   if (!numCases.every((n) => normalizeNumber(n) === '923001234567')) { console.error('Number test FAIL'); process.exit(1); }
+  // .send / Urdu hukm ki jaanch: number ki shaklein aur hukm pehchan.
+  const sendOk = ['03001234567', '+92 300 1234567', '92 300-1234567', '00923001234567', '3001234567', '۰۳۰۰۱۲۳۴۵۶۷'];
+  const sendBad = ['12345', '04235712345', '0300123456', '030012345678', 'hello', ''];
+  if (!sendOk.every((n) => normalizePkMobile(n) === '923001234567')
+      || !sendBad.every((n) => normalizePkMobile(n) === '')) {
+    console.error('Send number test FAIL'); process.exit(1);
+  }
+  const hukmCases = [
+    ['میسج بھیجو 03001234567', '03001234567'],
+    ['پیغام بھیج دو +92 300 1234567', '+92 300 1234567'],
+    ['اس نمبر کو میسج بھیجو 03001234567', '03001234567'],
+    ['message bhejo 03001234567', '03001234567'],
+    ['السلام علیکم', null],
+    ['03001234567', null], // sirf number = PIN ki koshish, hukm nahi
+    ['میسج بھیجو', null],
+  ];
+  if (!hukmCases.every(([t, want]) => parseOwnerSend(t) === want)) {
+    console.error('Urdu hukm test FAIL'); process.exit(1);
+  }
+  console.log('Send hukm test OK (.send + Urdu, ghalat number rukta hai)');
   ytDlpAvailable().then((ok) => console.log('yt-dlp is machine par:', ok ? 'hai' : 'nahi hai (.yt/.tiktok/.song ke liye lagana hoga)'));
   process.exit(0);
 }
@@ -448,6 +468,17 @@ async function startInner() {
         if (msg.key.fromMe && looksLikeAlertText(text)) continue; // apni ittela, loop nahi
         // Sirf number = khufia number ki koshish: delete + jaanch (lib/lock.js)
         if (owner && pinChat && await Lock.handlePinAttempt(sock, msg, text)) continue;
+        // Malik ka Urdu hukm: "میسج بھیجو 03001234567" — sirf malik
+        // ki private chat se, PIN tala khula ho tab. Aam banda ye
+        // likhe to hukm nahi chalta, aam jawab wala rasta chalta hai.
+        const sendArgs = (owner && pinChat) ? parseOwnerSend(text) : null;
+        if (sendArgs !== null) {
+          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+          Lock.touchSession();
+          console.log('Command .send (Urdu hukm)');
+          await handleCommand(sock, msg, { name: 'send', args: sendArgs });
+          continue;
+        }
         const parsed = parseCommand(text);
         if (!parsed) {
           if (owner && pinChat && Lock.hasPin() && !Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
