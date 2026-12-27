@@ -7,7 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { isOwner, isOwnChat, isRecognizedOwnerCommand, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
+const { isOwner, isOwnChat, isRecognizedOwnerCommand, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, parseContactCard, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
 const { getStoredMessage } = require('./lib/polls');
@@ -264,7 +264,32 @@ if (process.env.BOT_SELFTEST === '1') {
   if (!isOwnerActive('923001112233@s.whatsapp.net') || isOwnerActive('923009998877@s.whatsapp.net')) {
     console.error('Malik khamoshi test FAIL'); process.exit(1);
   }
-  console.log('Send hukm test OK (Urdu + Roman + Massage + do-message wali shakal, apni chat @lid pehchan, khamoshi sirf aam chat mein)');
+  // Rabta card: vCard se number (waid wala pehle), kai rabte hon to
+  // pehla sahi number, ghalat/landline par khaali, quote wala card bhi.
+  const cardCases = [
+    [{ message: { contactMessage: { displayName: 'AyyuB',
+      vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:AyyuB\nTEL;type=CELL;waid=923001234567:+92 300 1234567\nEND:VCARD' } } },
+      { name: 'AyyuB', number: '923001234567' }],
+    [{ message: { contactMessage: { displayName: '',
+      vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:Kashif\nTEL;type=CELL:0300-1234567\nEND:VCARD' } } },
+      { name: 'Kashif', number: '923001234567' }],
+    [{ message: { contactsArrayMessage: { contacts: [
+      { displayName: 'Ghar', vcard: 'BEGIN:VCARD\nFN:Ghar\nTEL;type=HOME:04235712345\nEND:VCARD' },
+      { displayName: 'Dost', vcard: 'BEGIN:VCARD\nFN:Dost\nTEL;waid=923176956146:+92 317 6956146\nEND:VCARD' },
+    ] } } }, { name: 'Dost', number: '923176956146' }],
+    [{ message: { contactMessage: { displayName: 'Ghar',
+      vcard: 'BEGIN:VCARD\nFN:Ghar\nTEL;type=HOME:04235712345\nEND:VCARD' } } },
+      { name: 'Ghar', number: '' }],
+    [{ message: { extendedTextMessage: { text: 'Message sand kro',
+      contextInfo: { quotedMessage: { contactMessage: { displayName: 'AyyuB',
+        vcard: 'BEGIN:VCARD\nFN:AyyuB\nTEL;waid=923001234567:+92 300 1234567\nEND:VCARD' } } } } } },
+      { name: 'AyyuB', number: '923001234567' }],
+    [{ message: { conversation: 'السلام علیکم' } }, null],
+  ];
+  if (!cardCases.every(([m, want]) => JSON.stringify(parseContactCard(m)) === JSON.stringify(want))) {
+    console.error('Rabta card test FAIL'); process.exit(1);
+  }
+  console.log('Send hukm test OK (Urdu + Roman + Massage + do-message wali shakal, rabta card, apni chat @lid pehchan, khamoshi sirf aam chat mein)');
   ytDlpAvailable().then((ok) => console.log('yt-dlp is machine par:', ok ? 'hai' : 'nahi hai (.yt/.tiktok/.song ke liye lagana hoga)'));
   process.exit(0);
 }
@@ -582,6 +607,28 @@ async function startInner() {
             continue;
           }
         }
+        // Malik ka andaz: pehle rabta card bhejo, phir "Message sand
+        // kro" likho (2026-12-27 screenshot: rabta "AyyuB" bheja, bot
+        // ne number na pehchana). Card se number nikaal kar wohi 5
+        // minute yaad rakho jo akelay number par hota hai; bheja tabhi
+        // jaye ga jab baad mein bhejne ka hukm aaye ga. Sirf malik ki
+        // apni/private chat mein; aam banda rabta bheje to ye nahi
+        // chalta, aam jawab wala rasta chalta hai.
+        if (owner && pinChat) {
+          const card = parseContactCard(msg);
+          if (card && !text) {
+            if (!card.number) {
+              await sock.sendMessage(jid, { text:
+                `رابطہ مل گیا${card.name ? `: ${card.name}` : ''}، مگر اس میں درست پاکستانی موبائل نمبر نہیں ملا، کچھ نہیں بھیجا۔\nنمبر لکھ کر بھیج دو، پھر لکھو: Message sand kro` });
+              continue;
+            }
+            pendingSendNumber.set(activityJid, { number: card.number, at: Date.now() });
+            if (Lock.hasPin() && !Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
+            await sock.sendMessage(jid, { text:
+              `رابطہ مل گیا${card.name ? `: ${card.name}` : ''}، +${card.number}\nاب لکھو: Message sand kro\nتو میں اس نمبر کو سلام اور آواز والا پیغام بھیج دوں گا۔` });
+            continue;
+          }
+        }
         // Malik ka hukm: "میسج بھیجو 03001234567" / "Message sand kro
         // 03001234567" — sirf malik ki private chat se, PIN tala khula
         // ho tab. Aam banda ye likhe to hukm nahi chalta, aam jawab
@@ -599,12 +646,19 @@ async function startInner() {
         // rakha number istemal karo, 5 minute se purana ho to nahi.
         if (owner && commandChat && parseOwnerSendBare(text)) {
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
-          const pending = pendingSendNumber.get(activityJid);
+          let pending = pendingSendNumber.get(activityJid);
           if (!pending || Date.now() - pending.at > PENDING_SEND_TTL_MS) {
             pendingSendNumber.delete(activityJid);
-            await sock.sendMessage(jid, { text:
-              'پہلے نمبر بھیجو، پھر لکھو: Message sand kro\nیا ایک ساتھ لکھو: Message sand kro 03001234567' });
-            continue;
+            // Rabta quote kar ke hukm likha ho to card se number lo
+            // (malik ne yehi kiya tha: rabta quote + "Message sand kro").
+            const quotedCard = pinChat ? parseContactCard(msg) : null;
+            if (quotedCard && quotedCard.number) {
+              pending = { number: quotedCard.number, at: Date.now() };
+            } else {
+              await sock.sendMessage(jid, { text:
+                'پہلے نمبر یا رابطہ بھیجو، پھر لکھو: Message sand kro\nیا ایک ساتھ لکھو: Message sand kro 03001234567' });
+              continue;
+            }
           }
           Lock.touchSession();
           pendingSendNumber.delete(activityJid);
