@@ -7,7 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { isOwner, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
+const { isOwner, isOwnChat, isRecognizedOwnerCommand, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
 const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
 const { getStoredMessage } = require('./lib/polls');
@@ -201,6 +201,7 @@ if (process.env.BOT_SELFTEST === '1') {
     ['میسج سینڈ کرو 03001234567', '03001234567'],
     ['message bhejo 03001234567', '03001234567'],
     ['Message sand kro 03176956146', '03176956146'],
+    ['Massage sand kro 03176956146', '03176956146'], // malik ki ghalat hijjay bhi chale
     ['message send karo 03001234567', '03001234567'],
     ['msg bhejo 03001234567', '03001234567'],
     ['send message 03001234567', '03001234567'],
@@ -215,7 +216,7 @@ if (process.env.BOT_SELFTEST === '1') {
     console.error('Urdu/Roman hukm test FAIL'); process.exit(1);
   }
   const bareCases = [
-    ['Message sand kro', true], ['message send karo', true],
+    ['Message sand kro', true], ['Massage sand kro', true], ['message send karo', true],
     ['msg bhejo', true], ['میسج بھیجو', true], ['send karo', true],
     ['السلام علیکم', false], ['menu', false], ['Message sand kro 03001234567', false],
   ];
@@ -235,7 +236,35 @@ if (process.env.BOT_SELFTEST === '1') {
       || !parseCommand('. menu') || parseCommand('. menu').name !== 'menu') {
     console.error('Menu parser test FAIL'); process.exit(1);
   }
-  console.log('Send hukm test OK (Urdu + Roman + do-message wali shakal, ghalat number rukta hai)');
+  // Apni chat (self chat) ki pehchan: @lid shakal mein bhi, device
+  // walay JID par bhi, remoteJidAlt se bhi. Kisi aur ki chat nahi.
+  const ownIds = ['923046268739:12@s.whatsapp.net', '123456789012345@lid'];
+  const ownCases = [
+    [{ key: { remoteJid: '923046268739@s.whatsapp.net', fromMe: true } }, true],
+    [{ key: { remoteJid: '123456789012345@lid', fromMe: true } }, true],
+    [{ key: { remoteJid: '999888777666555@lid', remoteJidAlt: '923046268739@s.whatsapp.net', fromMe: true } }, true],
+    [{ key: { remoteJid: '923176956146@s.whatsapp.net', fromMe: true } }, false],
+    [{ key: { remoteJid: '999888777666555@lid', fromMe: true } }, false],
+  ];
+  if (!ownCases.every(([m, want]) => isOwnChat(m, ownIds, ['923046268739']) === want)) {
+    console.error('Apni chat pehchan test FAIL'); process.exit(1);
+  }
+  // Hukm ki pehchan khamoshi se pehle: ye sab hukm hain, aam baat nahi.
+  const cmdNames = Object.keys(COMMANDS);
+  const recognized = ['میسج بھیجو 03001234567', 'Massage sand kro 03176956146',
+    'Message sand kro', '03176956146', '.menu', 'menu', 'مینو', '.send 03001234567', '.ping'];
+  const notRecognized = ['السلام علیکم', 'theek hai', '.unknowncmd', ''];
+  if (!recognized.every((t) => isRecognizedOwnerCommand(t, cmdNames))
+      || !notRecognized.every((t) => !isRecognizedOwnerCommand(t, cmdNames))) {
+    console.error('Hukm pehchan test FAIL'); process.exit(1);
+  }
+  // Aam chat mein malik khamoshi barqarar: malik khud likhe to woh
+  // chat khamosh hoti hai, doosri chat nahi.
+  noteOwnerManual('923001112233@s.whatsapp.net');
+  if (!isOwnerActive('923001112233@s.whatsapp.net') || isOwnerActive('923009998877@s.whatsapp.net')) {
+    console.error('Malik khamoshi test FAIL'); process.exit(1);
+  }
+  console.log('Send hukm test OK (Urdu + Roman + Massage + do-message wali shakal, apni chat @lid pehchan, khamoshi sirf aam chat mein)');
   ytDlpAvailable().then((ok) => console.log('yt-dlp is machine par:', ok ? 'hai' : 'nahi hai (.yt/.tiktok/.song ke liye lagana hoga)'));
   process.exit(0);
 }
@@ -437,35 +466,63 @@ async function startInner() {
         // aik shakal par lagti aur doosri par jawab rukta/badhata tha.
         const isPrivateJid = jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net');
         // Hukm wali chat: malik ki bot se private chat, ya bot walay
-        // number ki apni chat (self chat). @lid par chatNum asal number
-        // nahi hota, is liye malik ka aaya hua private message hi kaafi
-        // pehchan hai; fromMe mein sirf apni/malik wali chat, warna
-        // malik kisi aur ki chat mein likhe to hukm wahan chal jaye ga.
-        // Note: malik ke asal number ki "Personal notes" chat bot dekh
-        // hi nahi sakta — hukm bot walay number ki chat mein likhna hai.
+        // number ki apni chat (self chat / Personal notes). 2026-12-27
+        // ka asal bug: apni chat @lid shakal mein aayi, number na mila,
+        // chat "kisi aur ki" samjhi gayi aur malik-khamoshi walay
+        // pehray ne hukm parhne se pehle hi jawab rok diya — malik ke
+        // number, "Message sand kro" aur .menu, teeno par khamoshi.
+        // Is liye pehchan socket ki apni pehchan (creds.me.id/lid) aur
+        // remoteJidAlt se bhi hoti hai, sirf number se nahi.
         const chatNum = normalizeNumber(jid.split('@')[0].split(':')[0]);
+        const altNum = isPrivateJid ? senderNumber(msg) : '';
+        const me = (sock.authState && sock.authState.creds && sock.authState.creds.me) || {};
+        const selfChat = isPrivateJid && isOwnChat(msg, [me.id, me.lid], [PHONE_NUMBER]);
         const pinChat = isPrivateJid &&
-          (chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER
+          (selfChat || chatNum === OWNER_NUMBER || chatNum === PHONE_NUMBER
+            || altNum === OWNER_NUMBER || altNum === PHONE_NUMBER
             || (!msg.key.fromMe && owner));
-        const otherNum = isPrivateJid ? senderNumber(msg) : '';
+        const otherNum = altNum;
         const activityJid = otherNum ? otherNum + '@s.whatsapp.net' : jid;
+        // Hukm ki pehchan khamoshi walay pehray se PEHLE: malik ka
+        // pehchana gaya hukm kabhi khamoshi mein nahi phanse ga.
+        // Bot ke apne bheje message hukm nahi samjhe jate (ID wali
+        // pehchan barqarar), aur aam baat cheet par khamoshi ka purana
+        // usool waisa hi hai.
+        const earlyText = messageText(msg);
+        const botEcho = wasBotSent(msg.key.id)
+          || wasRecentBotSend(jid) || wasRecentBotSend(activityJid);
+        const ownerCommand = owner && isPrivateJid && !botEcho
+          && isRecognizedOwnerCommand(earlyText, Object.keys(COMMANDS));
+        // Apni/malik wali chat pehchani na bhi jaye (@lid, pehchan
+        // adhoori) to pehchana gaya hukm phir bhi chale ga; sirf akela
+        // number is istisna mein nahi — woh kisi ko number bhejna bhi
+        // ho sakta hai, is liye woh yaad rakh kar khamoshi lagti hai
+        // aur baad wala "Message sand kro" hukm ban kar chalta hai.
+        const bareNumberEarly = parseBarePkMobile(earlyText);
+        const commandChat = pinChat || (msg.key.fromMe && ownerCommand && !bareNumberEarly);
         // Malik khud kisi chat mein likh/bol raha hai (fromMe magar bot
-        // ki bheji ID nahi, aur apni chat bhi nahi): bot dakhal na de.
-        // Bot ke apne jawab ki goonj bhi fromMe aati hai aur kabhi
-        // bhejna mukammal honay se pehle aa jati hai; woh malik ka
-        // message NAHI hai — use malik samajhne se har chat khamosh
-        // ho jati thi aur bot kisi ko jawab nahi deta tha.
-        if (msg.key.fromMe && !pinChat && !wasBotSent(msg.key.id)
-            && !wasRecentBotSend(jid) && !wasRecentBotSend(activityJid)) {
+        // ki bheji ID nahi, apni chat bhi nahi, hukm bhi nahi): bot
+        // dakhal na de. Bot ke apne jawab ki goonj bhi fromMe aati hai
+        // aur kabhi bhejna mukammal honay se pehle aa jati hai; woh
+        // malik ka message NAHI hai — use malik samajhne se har chat
+        // khamosh ho jati thi aur bot kisi ko jawab nahi deta tha.
+        if (msg.key.fromMe && !commandChat && !botEcho) {
+          if (bareNumberEarly && isPrivateJid) {
+            pendingSendNumber.set(activityJid, { number: bareNumberEarly, at: Date.now() });
+          }
           noteOwnerManual(activityJid);
           continue;
         }
-        if (msg.key.fromMe && !pinChat) continue; // bot ki apni goonj, kuch na karo
+        if (msg.key.fromMe && !commandChat) continue; // bot ki apni goonj, kuch na karo
+        // Hukm kisi aur ki chat se aaya ho to hukm chale ga, magar us
+        // chat mein khamoshi bhi lag jaye gi taake bot us bande ko
+        // khudkaar jawab na dene lage.
+        if (msg.key.fromMe && commandChat && !pinChat) noteOwnerManual(activityJid);
         // Malik is chat mein baat kar raha hai: bot dakhal na de, magar
         // message phenko bhi mat. Malik khud jawab na de aur chat band
         // kar de to khamoshi (30 second) khatam hote hi yehi chhoota
         // hua message dobara chala kar bot us ka jawab de de ga.
-        if (!msg.key.fromMe && isOwnerActive(activityJid)) {
+        if (!msg.key.fromMe && isOwnerActive(activityJid) && !(pinChat && ownerCommand)) {
           queuePending(activityJid, msg, (m) => {
           const emit = (tries) => {
             if (sockRef && connState === 'open') sockRef.ev.emit('messages.upsert', { messages: [m], type: 'notify' });
@@ -517,6 +574,9 @@ async function startInner() {
           const bareNumber = parseBarePkMobile(text);
           if (bareNumber) {
             pendingSendNumber.set(activityJid, { number: bareNumber, at: Date.now() });
+            // Tala band ho to khamoshi nahi: khufia number mango,
+            // number yaad rahe ga, tala khulne par hukm chalega.
+            if (Lock.hasPin() && !Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
             await sock.sendMessage(jid, { text:
               `نمبر مل گیا: +${bareNumber}\nاب لکھو: Message sand kro\nتو میں اس نمبر کو سلام اور آواز والا پیغام بھیج دوں گا۔` });
             continue;
@@ -526,7 +586,7 @@ async function startInner() {
         // 03001234567" — sirf malik ki private chat se, PIN tala khula
         // ho tab. Aam banda ye likhe to hukm nahi chalta, aam jawab
         // wala rasta chalta hai.
-        const sendArgs = (owner && pinChat) ? parseOwnerSend(text) : null;
+        const sendArgs = (owner && commandChat) ? parseOwnerSend(text) : null;
         if (sendArgs !== null) {
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
@@ -537,7 +597,8 @@ async function startInner() {
         }
         // Bina number ke hukm: "Message sand kro" — pehle wala yaad
         // rakha number istemal karo, 5 minute se purana ho to nahi.
-        if (owner && pinChat && parseOwnerSendBare(text)) {
+        if (owner && commandChat && parseOwnerSendBare(text)) {
+          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           const pending = pendingSendNumber.get(activityJid);
           if (!pending || Date.now() - pending.at > PENDING_SEND_TTL_MS) {
             pendingSendNumber.delete(activityJid);
@@ -545,7 +606,6 @@ async function startInner() {
               'پہلے نمبر بھیجو، پھر لکھو: Message sand kro\nیا ایک ساتھ لکھو: Message sand kro 03001234567' });
             continue;
           }
-          if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
           pendingSendNumber.delete(activityJid);
           console.log('Command .send (pehle number, phir hukm)');
@@ -553,7 +613,7 @@ async function startInner() {
           continue;
         }
         // Bina dot ke "menu" / "مینو" bhi malik ki chat mein chale.
-        if (owner && pinChat && /^(menu|مینو)$/i.test(text.trim())) {
+        if (owner && commandChat && /^(menu|مینو)$/i.test(text.trim())) {
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
           console.log('Command .menu (bina dot)');
