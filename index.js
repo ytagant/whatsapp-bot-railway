@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { isOwner, isOwnChat, isRecognizedOwnerCommand, messageText, parseCommand, parseOwnerSend, parseOwnerSendBare, parseBarePkMobile, parseContactCard, normalizePkMobile, normalizeNumber, ytDlpAvailable } = require('./lib/utils');
 const { COMMANDS, handleCommand } = require('./lib/commands');
-const { initFeatures, handleNonCommand, handleVoiceAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
+const { initFeatures, handleNonCommand, handleVoiceAuto, handleVideoAuto, handleParticipants, handlePollVote, handlePollUpdates, isAutoReplyOn } = require('./lib/features');
 const { getStoredMessage } = require('./lib/polls');
 const { isVoiceMessage, handleVoice } = require('./lib/voice');
 const { wasAlertMessage, looksLikeAlertText, maybeAlertOwner, setAlertSock } = require('./lib/alert');
@@ -585,6 +585,13 @@ async function startInner() {
           if (!Lock.isUnlocked()) { await Lock.askPin(sock, jid); continue; }
           Lock.touchSession();
           await handleVoice(sock, msg, handleCommand);
+          continue;
+        }
+        // Video aaye to bot dekh/sun kar detail deta hai (caption
+        // sawal ho to pehle usi ka jawab). Malik ki apni video par
+        // ye nahi chalta, woh aam raaste se jati hai.
+        if (!owner && msg.message && msg.message.videoMessage) {
+          await handleVideoAuto(sock, msg, OWNER_NUMBER);
           continue;
         }
         const text = messageText(msg);
